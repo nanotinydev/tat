@@ -264,6 +264,24 @@ describe('loadAndValidate', () => {
     });
   });
 
+  it('rejects unknown keys so typos like "asserts" are not silently ignored', async () => {
+    const content = JSON.stringify({
+      suites: [{ name: 'S', tests: [{ name: 'T', method: 'GET', url: 'https://x.com', asserts: ['$status == 200'] }] }],
+    });
+    await withTempFile(content, async (path) => {
+      await expect(loadAndValidate(path)).rejects.toThrow(/Schema validation failed[\s\S]*asserts/);
+    });
+  });
+
+  it('rejects unknown top-level and suite keys', async () => {
+    await withTempFile(JSON.stringify({ suites: [], timeot: 100 }), async (path) => {
+      await expect(loadAndValidate(path)).rejects.toThrow('Schema validation failed');
+    });
+    await withTempFile(JSON.stringify({ suites: [{ name: 'S', tag: ['x'], tests: [] }] }), async (path) => {
+      await expect(loadAndValidate(path)).rejects.toThrow('Schema validation failed');
+    });
+  });
+
   it('throws on invalid HTTP method', async () => {
     const content = JSON.stringify({
       suites: [{ name: 'S', tests: [{ name: 'T', method: 'INVALID', url: 'https://x.com' }] }],

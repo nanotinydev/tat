@@ -190,4 +190,29 @@ describe('CLI and VS Code extension contract harness', () => {
     expect(invalidResult.status).toBe(2);
     expect(invalidResult.stderr).toContain('Schema validation failed');
   });
+
+  it('rejects unknown keys (matching schema.json) for both validate and run', async () => {
+    const fixture = path.join(fixturesDir, 'unknown-key.tat.yml');
+
+    const validateResult = await runTat(['validate', fixture]);
+    expect(validateResult.status).toBe(2);
+    expect(validateResult.stderr).toContain('Schema validation failed');
+    expect(validateResult.stderr).toContain('asserts');
+
+    const runResult = await runTat(['run', fixture, '--output', 'json']);
+    expect(runResult.status).toBe(2);
+    expect(runResult.stdout.trim()).toBe('');
+  });
+
+  it('rejects invalid --timeout and --output values with exit code 2', async () => {
+    const fixture = path.join(fixturesDir, 'contract-pass.tat.json');
+
+    const timeoutResult = await runTat(['run', fixture, '--output', 'json', '--timeout', 'abc']);
+    expect(timeoutResult.status).toBe(2);
+    expect(timeoutResult.stderr).toContain('Invalid --timeout');
+
+    const outputResult = await runTat(['run', fixture, '--output', 'xml']);
+    expect(outputResult.status).toBe(2);
+    expect(outputResult.stderr).toContain('Invalid --output');
+  });
 });

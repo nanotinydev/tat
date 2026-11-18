@@ -12,6 +12,10 @@ describe('interpolate', () => {
       .toBe('https://example.com/api');
   });
 
+  it('does not resolve inherited object properties such as constructor', () => {
+    expect(interpolate('{{constructor}}/{{toString}}', {})).toBe('{{constructor}}/{{toString}}');
+  });
+
   it('leaves unknown variables unchanged', () => {
     expect(interpolate('{{unknown}}', {})).toBe('{{unknown}}');
   });

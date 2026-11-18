@@ -33,14 +33,47 @@ export interface RunCommandOptions {
  * Recursively discover all *.tat.json / *.tat.yml / *.tat.yaml files in a directory.
  * Returns paths sorted alphabetically relative to the given directory.
  */
+const IGNORED_DIRECTORIES = new Set(['node_modules', '.git']);
+
 export async function discoverTestFiles(dirPath: string): Promise<string[]> {
   const absDir = resolve(dirPath);
-  const entries = await readdir(absDir, { recursive: true });
-  const tatFiles = entries
-    .filter(entry => typeof entry === 'string' && isTatFile(entry))
-    .map(entry => join(absDir, entry as string))
-    .sort();
-  return tatFiles;
+  const tatFiles: string[] = [];
+
+  async function walk(dir: string): Promise<void> {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!IGNORED_DIRECTORIES.has(entry.name)) await walk(fullPath);
+      } else if (isTatFile(entry.name)) {
+        tatFiles.push(fullPath);
+      }
+    }
+  }
+
+  await walk(absDir);
+  return tatFiles.sort();
+}
+
+const OUTPUT_FORMATS: readonly OutputFormat[] = ['console', 'json', 'junit'];
+
+function validateRunOptions(opts: RunCommandOptions): void {
+  if (opts.test && !opts.suite) {
+    throw new Error('--test requires --suite');
+  }
+
+  if (!OUTPUT_FORMATS.includes(opts.output as OutputFormat)) {
+    throw new Error(`Invalid --output "${opts.output}". Expected one of: ${OUTPUT_FORMATS.join(', ')}.`);
+  }
+
+  if (opts.timeout !== undefined && !(Number.isInteger(opts.timeout) && opts.timeout > 0)) {
+    throw new Error('Invalid --timeout. Expected a positive integer number of milliseconds.');
+  }
+}
+
+/** Strict integer parser for --timeout; non-numeric input becomes NaN and is rejected by validateRunOptions. */
+function parseTimeoutOption(value: string): number {
+  return /^\s*\d+\s*$/.test(value) ? Number(value) : Number.NaN;
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -161,6 +194,7 @@ async function runDirectory(dirPath: string, opts: RunCommandOptions): Promise<v
   const fileResults: FileRunResult[] = [];
   const start = Date.now();
   let bailed = false;
+  let fileErrors = 0;
 
   for (const file of files) {
     if (bailed) break;
@@ -172,7 +206,7 @@ async function runDirectory(dirPath: string, opts: RunCommandOptions): Promise<v
     }
 
     try {
-      const result = await runSingleFile(file, { ...opts, bail: opts.bail }, {
+      const result = await runSingleFile(file, opts, {
         onSuiteStart: isLive
           ? (name, tags) => process.stdout.write(liveSuiteHeader(name, tags))
           : undefined,
@@ -192,12 +226,17 @@ async function runDirectory(dirPath: string, opts: RunCommandOptions): Promise<v
       if (e instanceof NoTestsMatchedError) {
         continue; // no matching tests in this file, skip
       }
-      throw e;
+      // Report the broken file and keep running the rest; the run exits 2 at the end.
+      console.error(`${relFile}: ${(e as Error).message}`);
+      fileErrors += 1;
+      if (opts.bail) bailed = true;
     }
   }
 
   if (fileResults.length === 0) {
-    console.error('No suites matched the given filters across all files.');
+    if (fileErrors === 0) {
+      console.error('No suites matched the given filters across all files.');
+    }
     process.exit(2);
     return;
   }
@@ -227,14 +266,18 @@ async function runDirectory(dirPath: string, opts: RunCommandOptions): Promise<v
     }
   }
 
+  if (fileErrors > 0) {
+    console.error(`${fileErrors} file${fileErrors !== 1 ? 's' : ''} could not be run.`);
+    process.exit(2);
+    return;
+  }
+
   process.exit(multiResult.failed > 0 ? 1 : 0);
 }
 
 export async function runCommand(file: string, opts: RunCommandOptions): Promise<void> {
   try {
-    if (opts.test && !opts.suite) {
-      throw new Error('--test requires --suite');
-    }
+    validateRunOptions(opts);
 
     // Directory mode
     if (await isDirectory(file)) {
@@ -358,7 +401,7 @@ program
   .option('--out <file>', 'write output to a file (useful for json/junit)')
   .option('--bail', 'stop on first test failure')
   .option('--env-cmd <command>', 'run a command before tests; its JSON stdout is merged into env')
-  .option('--timeout <ms>', 'request timeout in milliseconds (overrides file-level timeout)', (v) => parseInt(v, 10))
+  .option('--timeout <ms>', 'request timeout in milliseconds (overrides file-level timeout)', parseTimeoutOption)
   .option('--insecure', 'disable TLS certificate verification for HTTPS requests')
   .option('--variables <key=value>', 'supply a manual variable value for the run; repeatable', (value, acc: string[] = []) => [...acc, value], [])
   .action(runCommand);

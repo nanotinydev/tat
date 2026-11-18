@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// Objects are strict to match schema.json (`additionalProperties: false`):
+// a misspelled key such as `asserts` must fail validation instead of being ignored.
+
 const TestSchema = z.object({
   name: z.string(),
   method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD']),
@@ -19,14 +22,14 @@ const TestSchema = z.object({
   ]).optional(),
   skip: z.boolean().optional(),
   timeout: z.number().int().positive().optional(),
-});
+}).strict();
 
 const SuiteSchema = z.object({
   name: z.string(),
   tags: z.array(z.string()).optional(),
   tests: z.array(TestSchema),
   skip: z.boolean().optional(),
-});
+}).strict();
 
 export const TatFileSchema = z.object({
   $schema: z.string().optional(),
@@ -34,7 +37,7 @@ export const TatFileSchema = z.object({
   setup: z.string().optional(),
   suites: z.array(SuiteSchema),
   timeout: z.number().int().positive().optional(),
-});
+}).strict();
 
 export type TatFile = z.infer<typeof TatFileSchema>;
 export type Suite = z.infer<typeof SuiteSchema>;

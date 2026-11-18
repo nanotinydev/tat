@@ -52,6 +52,7 @@ export async function makeRequest(
   const dispatcher = createDispatcher(url, options);
 
   let response: Response;
+  let text: string;
   try {
     response = await fetch(url, {
       method,
@@ -60,8 +61,11 @@ export async function makeRequest(
       signal: controller?.signal,
       ...(dispatcher ? { dispatcher } : {}),
     });
+    // Read the body inside the same try so the timeout also covers a stalled body
+    // and body-stream failures are reported as request errors, not crashes.
+    text = await response.text();
   } catch (e) {
-    if (e instanceof Error && e.name === 'AbortError') {
+    if (controller?.signal.aborted || (e instanceof Error && e.name === 'AbortError')) {
       throw new TatRequestError(`Request timed out after ${timeoutMs}ms`);
     }
     throw new TatRequestError(`Network error: ${(e as Error).message}`);
@@ -74,7 +78,6 @@ export async function makeRequest(
     responseHeaders[key] = value;
   });
 
-  const text = await response.text();
   let parsedBody: unknown;
   try {
     parsedBody = JSON.parse(text);

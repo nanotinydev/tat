@@ -152,6 +152,20 @@ describe('runCommand', () => {
     );
   });
 
+  it.each([Number.NaN, 0, -5, 1.5])('exits with code 2 for invalid --timeout %s', async (timeout) => {
+    await runCommand('test.json', { output: 'console', timeout });
+    expect(runner.run).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Invalid --timeout'));
+    expect(exitSpy).toHaveBeenCalledWith(2);
+  });
+
+  it('exits with code 2 for an unknown --output format', async () => {
+    await runCommand('test.json', { output: 'xml' });
+    expect(runner.run).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Invalid --output "xml"'));
+    expect(exitSpy).toHaveBeenCalledWith(2);
+  });
+
   it('uses file-level timeout when --timeout is not set', async () => {
     vi.mocked(runner.loadAndValidate).mockResolvedValue({
       tatFile: { suites: mockSuites, timeout: 5000 },
@@ -336,6 +350,16 @@ describe('discoverTestFiles', () => {
     expect(files[1]).toContain('b.tat.json');
   });
 
+  it('skips node_modules and .git directories', async () => {
+    await mkdir(join(tmpDir, 'node_modules', 'pkg'), { recursive: true });
+    await mkdir(join(tmpDir, '.git'), { recursive: true });
+    await writeFile(join(tmpDir, 'node_modules', 'pkg', 'dep.tat.json'), '{}');
+    await writeFile(join(tmpDir, '.git', 'x.tat.yml'), '');
+    await writeFile(join(tmpDir, 'mine.tat.yml'), '');
+    const files = await discoverTestFiles(tmpDir);
+    expect(files).toEqual([join(tmpDir, 'mine.tat.yml')]);
+  });
+
   it('returns empty array when no .tat.json files exist', async () => {
     await writeFile(join(tmpDir, 'readme.md'), '# hello');
     const files = await discoverTestFiles(tmpDir);
@@ -439,6 +463,34 @@ describe('runCommand — directory mode', () => {
     vi.mocked(reporter.multiReport).mockReturnValue('{"files":[]}');
     await runCommand(tmpDir, { output: 'json' });
     expect(reporter.multiReport).toHaveBeenCalled();
+  });
+
+  it('keeps running other files when one file fails to load, then exits 2', async () => {
+    await writeFile(join(tmpDir, 'a.tat.json'), '{}');
+    await writeFile(join(tmpDir, 'b.tat.json'), '{}');
+    vi.mocked(runner.loadAndValidate)
+      .mockRejectedValueOnce(new Error('Schema validation failed'))
+      .mockResolvedValueOnce({ tatFile: { suites: mockSuites }, absPath: join(tmpDir, 'b.tat.json') });
+    vi.mocked(reporter.multiReport).mockReturnValue('{"files":[]}');
+
+    await runCommand(tmpDir, { output: 'json' });
+
+    expect(runner.run).toHaveBeenCalledTimes(1);
+    expect(reporter.multiReport).toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledWith('a.tat.json: Schema validation failed');
+    expect(exitSpy).toHaveBeenCalledWith(2);
+    expect(exitSpy).not.toHaveBeenCalledWith(0);
+  });
+
+  it('exits 2 without the "no suites matched" message when every file errors', async () => {
+    await writeFile(join(tmpDir, 'a.tat.json'), '{}');
+    vi.mocked(runner.loadAndValidate).mockRejectedValue(new Error('Invalid JSON'));
+
+    await runCommand(tmpDir, { output: 'console' });
+
+    expect(console.error).toHaveBeenCalledWith('a.tat.json: Invalid JSON');
+    expect(console.error).not.toHaveBeenCalledWith('No suites matched the given filters across all files.');
+    expect(exitSpy).toHaveBeenCalledWith(2);
   });
 });
 
