@@ -37,7 +37,7 @@
     "jsonValidation": [
       {
         "fileMatch": "*.tat.json",
-        "url": "https://unpkg.com/@nanotiny/tiny-api-test/schema.json"
+        "url": "https://unpkg.com/@nanotiny/tiny-api-test@1.0.5/schema.json"
       }
     ],
     "languages": [
