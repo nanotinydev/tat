@@ -802,7 +802,7 @@
           "name": "GET /item/potion returns Potion",
           "method": "GET",
           "url": "{{baseUrl}}/item/potion",
-          "assert": ["$status == 200", "name == 'potion'", "prices.currency.name is not null", "prices.version_group.name is not null"]
+          "assert": ["$status == 200", "name == 'potion'", "id == 17", "category.name == 'healing'"]
         }
       ]
     },
