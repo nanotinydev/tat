@@ -1,0 +1,56 @@
+name: Schema URL guard
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  schema-urls:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Require scoped and version-pinned TAT schema URLs
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import re
+          import subprocess
+          import sys
+
+          # Read tracked text only; do not fetch or execute remote schema content.
+          pattern = r"""https?://unpkg[.]com/(@nanotiny/)?tiny-api-test[^[:space:]"'`<>()]*"""
+          result = subprocess.run(
+              ["git", "grep", "-n", "-I", "-o", "-E", pattern, "--", "."],
+              text=True, capture_output=True,
+          )
+          if result.returncode not in (0, 1):
+              sys.exit(result.stderr or "Unable to inspect tracked files")
+
+          pinned = re.compile(
+              r"https://unpkg[.]com/@nanotiny/tiny-api-test@[0-9]+[.][0-9]+[.][0-9]+/schema[.]json"
+          )
+          invalid = []
+          for match in result.stdout.splitlines():
+              path, line, url = match.split(":", 2)
+              # The schema's canonical identifier is not a consumer download URL.
+              if path == "tat-cli/schema.json" and url == (
+                  "https://unpkg.com/" + "@nanotiny/tiny-api-test/schema.json"
+              ):
+                  continue
+              if not pinned.fullmatch(url):
+                  invalid.append(f"{path}:{line}: {url}")
+
+          if invalid:
+              print("TAT schema references must use the scoped package and an exact published version:")
+              print("\n".join(invalid))
+              sys.exit(1)
+          PY
