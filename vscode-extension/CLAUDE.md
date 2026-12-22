@@ -31,7 +31,7 @@ esbuild bundles everything into a single `dist/extension.js`. Key constraints:
 |------|----------------|
 | `src/extension.ts` | `activate()` / `deactivate()` — wires `TatTestController`, `TatCodeLensProvider`, and the 4 commands |
 | `src/types.ts` | Type-only re-exports of `RunResult`, `SuiteResult`, `TestResult`, `AssertionResult` from `@tat/shared` |
-| `src/fileParser.ts` | Uses shared `parseTatFileContent()` / `isTatFile()` helpers from `@tat/shared` for structure, then adds VS Code-specific `Range` mapping |
+| `src/fileParser.ts` | Uses shared `parseTatFileContent()` / `isTatFile()` helpers from `@tat/shared` for structure, then adds VS Code-specific `Range` mapping. Also runs the shared `validateTatFile()` (the same schema the CLI enforces) and returns `schemaError`, which `testController.ts` shows on the file TestItem. |
 | `src/tatRunner.ts` | Invokes the `tat` CLI as a child process. Handles binary resolution, Windows `.cmd` wrapping, exit codes, and validates JSON output with `RunResultSchema` from `@tat/shared` |
 | `src/testController.ts` | VS Code Testing API — discovers `*.tat.{json,yml,yaml}` files, builds the TestItem tree (file → suite → test), runs tests, maps results back to TestItems, populates the TEST RESULTS panel via `run.appendOutput()`. |
 | `src/codeLens.ts` | `TatCodeLensProvider` — "Run Suite ▶" / "Run Test ▶" CodeLens buttons above each suite and test in `.tat.json`, `.tat.yml`, and `.tat.yaml` files. |

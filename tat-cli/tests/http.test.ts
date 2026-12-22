@@ -87,6 +87,14 @@ describe('makeRequest', () => {
       .rejects.toThrow('Request timed out after 100ms');
   });
 
+  it.each([Number.NaN, 0, 1.5, 2_147_483_648])('rejects invalid timeout %s before sending the request', async (timeout) => {
+    const fetchMock = makeFetchMock(200, '{}');
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(makeRequest('GET', 'https://example.com', {}, undefined, timeout))
+      .rejects.toThrow(TatRequestError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('sends custom headers to fetch', async () => {
     const fetchMock = makeFetchMock(200, '{}');
     vi.stubGlobal('fetch', fetchMock);

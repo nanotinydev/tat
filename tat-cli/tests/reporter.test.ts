@@ -304,6 +304,37 @@ describe('multiReport — junit', () => {
   });
 });
 
+describe('multiReport — file errors', () => {
+  const withErrors: MultiRunResult = {
+    ...multiResult,
+    errors: [{ file: 'broken.tat.yml', error: 'Schema validation failed: <bad> & "key"' }],
+  };
+
+  it('lists errored files and counts them in the console summary', () => {
+    const output = multiReport(withErrors, 'console');
+    expect(output).toContain('broken.tat.yml');
+    expect(output).toContain('Schema validation failed');
+    expect(output).toContain('1 file error');
+  });
+
+  it('includes errors in JSON output', () => {
+    const parsed = JSON.parse(multiReport(withErrors, 'json'));
+    expect(parsed.errors).toEqual(withErrors.errors);
+  });
+
+  it('emits an escaped <error> testcase per errored file in JUnit output', () => {
+    const output = multiReport(withErrors, 'junit');
+    expect(output).toContain('errors="1"');
+    expect(output).toContain('<testsuite name="broken.tat.yml" tests="1" failures="0" errors="1"');
+    expect(output).toContain('<error message="Schema validation failed: &lt;bad&gt; &amp; &quot;key&quot;">');
+  });
+
+  it('omits the errors attribute and key when there are no file errors', () => {
+    expect(multiReport(multiResult, 'junit')).not.toContain('errors=');
+    expect(JSON.parse(multiReport(multiResult, 'json'))).not.toHaveProperty('errors');
+  });
+});
+
 describe('liveFileHeader', () => {
   it('includes file name', () => {
     const output = liveFileHeader('auth.tat.json');

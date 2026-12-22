@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { isTatFile, isYamlTatFile, parseTatFileContent } from '@tat/shared';
+import { isTatFile, isYamlTatFile, parseTatFileContent, validateTatFile } from '@tat/shared';
 
 /** Check whether a file path ends with a recognised TAT extension. */
 export { isTatFile };
@@ -18,6 +18,11 @@ export interface ParsedSuite {
 export interface ParsedFile {
   suites: ParsedSuite[];
   fileRange: vscode.Range;
+  /**
+   * Set when the file parses but fails the same schema validation the CLI applies
+   * (e.g. a misspelled `asserts` key). Suites are still returned for navigation.
+   */
+  schemaError?: string;
 }
 
 type TatFile = {
@@ -38,7 +43,10 @@ export function parseTestFile(text: string, fileName = '.tat.json'): ParsedFile 
 
   const lines = text.split('\n');
 
-  if (!Array.isArray(data?.suites)) return { suites: [], fileRange: lineRange(lines, 0) };
+  const validation = validateTatFile(data);
+  const schemaError = validation.success ? undefined : validation.error;
+
+  if (!Array.isArray(data?.suites)) return { suites: [], fileRange: lineRange(lines, 0), schemaError };
 
   // Find the line that contains the "suites" key for the file-level CodeLens anchor
   const suitesKeyLine = lines.findIndex(l => /"suites"\s*:/.test(l) || /^\s*suites\s*:/.test(l));
@@ -64,7 +72,7 @@ export function parseTestFile(text: string, fileName = '.tat.json'): ParsedFile 
     cursor = testCursor;
   }
 
-  return { suites, fileRange };
+  return { suites, fileRange, schemaError };
 }
 
 /**

@@ -1,7 +1,7 @@
 import { readFile } from 'fs/promises';
 import { resolve, dirname } from 'path';
 import { spawn } from 'child_process';
-import { TatFileSchema } from './schema.js';
+import { validateTatFile, type TatFile } from './schema.js';
 import { interpolate, interpolateDeep } from './interpolate.js';
 import { makeRequest, TatRequestError } from './http.js';
 import { buildContext, runAssertions } from './asserter.js';
@@ -42,7 +42,7 @@ export interface RunOptions {
   onTestResult?: (suiteName: string, result: TestResult) => void;
 }
 
-export async function loadAndValidate(filePath: string): Promise<{ tatFile: ReturnType<typeof TatFileSchema.parse>; absPath: string }> {
+export async function loadAndValidate(filePath: string): Promise<{ tatFile: TatFile; absPath: string }> {
   const absPath = resolve(filePath);
 
   let raw: string;
@@ -54,13 +54,12 @@ export async function loadAndValidate(filePath: string): Promise<{ tatFile: Retu
 
   const parsed = parseFileContent(absPath, raw);
 
-  const result = TatFileSchema.safeParse(parsed);
+  const result = validateTatFile(parsed);
   if (!result.success) {
-    const issues = result.error.issues
-      .map(i => `  ${i.path.join('.')}: ${i.message}`)
-      .join('\n');
-    throw new Error(`Schema validation failed:\n${issues}`);
+    throw new Error(result.error);
   }
+
+  for (const warning of result.warnings) console.warn(warning);
 
   return { tatFile: result.data, absPath };
 }

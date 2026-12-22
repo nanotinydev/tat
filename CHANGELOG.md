@@ -2,11 +2,14 @@
 
 ## Unreleased
 
-- **Behavior change:** test files with unknown keys (e.g. a misspelled `asserts`) now fail validation with exit code 2, matching `schema.json`. Previously the key was silently ignored and the test could pass with no assertions
-- `--timeout` must be a positive integer; a non-numeric value used to make every request time out immediately
+- **Behavior change:** unknown keys on suites and tests (e.g. a misspelled `asserts`) now fail validation with exit code 2, matching `schema.json`. Previously the key was silently ignored and the test could pass with no assertions
+- Unknown top-level keys (for example a `common:` key holding YAML anchors) are still accepted, with a warning. Keys starting with `x-` are allowed at the top level, on suites and on tests, with no warning
+- The VS Code extension shows these schema errors on the file in Test Explorer before you run it
+- `--timeout`, file-level `timeout` and per-test `timeout` must be integers between 1 and 2147483647 ms. Non-numeric or larger values used to make every request time out immediately (Node clamps larger timer delays to 1 ms)
 - `--output` must be `console`, `json`, or `junit`; unknown values used to silently fall back to `console`
 - The request timeout now also covers reading the response body, and a failed body read is reported as a test error instead of aborting the run
-- Directory runs keep going when one file fails to load, report the failure on stderr, and exit 2 at the end
+- Directory runs keep going when one file has a configuration problem (invalid file, env, setup, or missing variables), list it in console, JSON (`errors`) and JUnit (`<error>` testcase) output, and exit 2 at the end. Unexpected internal errors still stop the run
+- A malformed `--variables` entry is reported once, before any file runs
 - Directory discovery skips `node_modules` and `.git`
 - `{{constructor}}` and other inherited object property names no longer resolve to built-in values during interpolation
 

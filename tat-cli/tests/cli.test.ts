@@ -152,7 +152,7 @@ describe('runCommand', () => {
     );
   });
 
-  it.each([Number.NaN, 0, -5, 1.5])('exits with code 2 for invalid --timeout %s', async (timeout) => {
+  it.each([Number.NaN, 0, -5, 1.5, 3_000_000_000])('exits with code 2 for invalid --timeout %s', async (timeout) => {
     await runCommand('test.json', { output: 'console', timeout });
     expect(runner.run).not.toHaveBeenCalled();
     expect(console.error).toHaveBeenCalledWith(expect.stringContaining('Invalid --timeout'));
@@ -490,6 +490,69 @@ describe('runCommand — directory mode', () => {
 
     expect(console.error).toHaveBeenCalledWith('a.tat.json: Invalid JSON');
     expect(console.error).not.toHaveBeenCalledWith('No suites matched the given filters across all files.');
+    expect(exitSpy).toHaveBeenCalledWith(2);
+  });
+
+  it('passes file errors to the report so JSON/JUnit output includes them', async () => {
+    await writeFile(join(tmpDir, 'a.tat.json'), '{}');
+    await writeFile(join(tmpDir, 'b.tat.json'), '{}');
+    vi.mocked(runner.loadAndValidate)
+      .mockRejectedValueOnce(new Error('Schema validation failed'))
+      .mockResolvedValueOnce({ tatFile: { suites: mockSuites }, absPath: join(tmpDir, 'b.tat.json') });
+    vi.mocked(reporter.multiReport).mockReturnValue('<testsuites/>');
+
+    await runCommand(tmpDir, { output: 'junit' });
+
+    const [multiResult] = vi.mocked(reporter.multiReport).mock.calls[0];
+    expect(multiResult.errors).toEqual([{ file: 'a.tat.json', error: 'Schema validation failed' }]);
+    expect(multiResult.files).toHaveLength(1);
+  });
+
+  it('still produces a report when every file errors', async () => {
+    await writeFile(join(tmpDir, 'a.tat.json'), '{}');
+    vi.mocked(runner.loadAndValidate).mockRejectedValue(new Error('Invalid JSON'));
+    vi.mocked(reporter.multiReport).mockReturnValue('{}');
+
+    await runCommand(tmpDir, { output: 'json' });
+
+    expect(reporter.multiReport).toHaveBeenCalled();
+    expect(exitSpy).toHaveBeenCalledWith(2);
+  });
+
+  it('treats missing-variable errors as per-file errors and keeps going', async () => {
+    await writeFile(join(tmpDir, 'a.tat.json'), '{}');
+    await writeFile(join(tmpDir, 'b.tat.json'), '{}');
+    vi.mocked(runner.run)
+      .mockRejectedValueOnce(new runner.MissingVariablesError('needs token'))
+      .mockResolvedValueOnce(passResult);
+
+    await runCommand(tmpDir, { output: 'console', suite: 'Suite', test: 'T' });
+
+    expect(runner.run).toHaveBeenCalledTimes(2);
+    expect(console.error).toHaveBeenCalledWith('a.tat.json: needs token');
+    expect(exitSpy).toHaveBeenCalledWith(2);
+  });
+
+  it('aborts the directory run on unexpected (non-configuration) errors', async () => {
+    await writeFile(join(tmpDir, 'a.tat.json'), '{}');
+    await writeFile(join(tmpDir, 'b.tat.json'), '{}');
+    vi.mocked(runner.run).mockRejectedValueOnce(new TypeError('boom'));
+
+    await runCommand(tmpDir, { output: 'console' });
+
+    expect(runner.run).toHaveBeenCalledTimes(1);
+    expect(console.error).toHaveBeenCalledWith('boom');
+    expect(exitSpy).toHaveBeenCalledWith(2);
+  });
+
+  it('rejects malformed --variables once instead of per file', async () => {
+    await writeFile(join(tmpDir, 'a.tat.json'), '{}');
+    await writeFile(join(tmpDir, 'b.tat.json'), '{}');
+
+    await runCommand(tmpDir, { output: 'console', variables: ['novalue'] });
+
+    expect(runner.loadAndValidate).not.toHaveBeenCalled();
+    expect(console.error).toHaveBeenCalledTimes(1);
     expect(exitSpy).toHaveBeenCalledWith(2);
   });
 });

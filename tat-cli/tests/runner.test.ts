@@ -273,11 +273,48 @@ describe('loadAndValidate', () => {
     });
   });
 
-  it('rejects unknown top-level and suite keys', async () => {
-    await withTempFile(JSON.stringify({ suites: [], timeot: 100 }), async (path) => {
+  it('rejects unknown suite keys', async () => {
+    await withTempFile(JSON.stringify({ suites: [{ name: 'S', tag: ['x'], tests: [] }] }), async (path) => {
+      await expect(loadAndValidate(path)).rejects.toThrow(/Schema validation failed[\s\S]*tag/);
+    });
+  });
+
+  it('warns about (but accepts) unknown top-level keys such as YAML anchor holders', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await withTempFile(JSON.stringify({ suites: [], common: { a: 1 } }), async (path) => {
+        await expect(loadAndValidate(path)).resolves.toBeDefined();
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('unknown top-level key "common"'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('accepts x- extension keys at every level without warnings', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const content = JSON.stringify({
+      'x-defaults': { a: 1 },
+      suites: [{ name: 'S', 'x-note': 'n', tests: [{ name: 'T', method: 'GET', url: 'https://x.com', 'x-owner': 'me' }] }],
+    });
+    try {
+      await withTempFile(content, async (path) => {
+        await expect(loadAndValidate(path)).resolves.toBeDefined();
+      });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('rejects file and test timeouts larger than the Node timer maximum', async () => {
+    await withTempFile(JSON.stringify({ suites: [], timeout: 3_000_000_000 }), async (path) => {
       await expect(loadAndValidate(path)).rejects.toThrow('Schema validation failed');
     });
-    await withTempFile(JSON.stringify({ suites: [{ name: 'S', tag: ['x'], tests: [] }] }), async (path) => {
+    const content = JSON.stringify({
+      suites: [{ name: 'S', tests: [{ name: 'T', method: 'GET', url: 'https://x.com', timeout: 2_147_483_648 }] }],
+    });
+    await withTempFile(content, async (path) => {
       await expect(loadAndValidate(path)).rejects.toThrow('Schema validation failed');
     });
   });

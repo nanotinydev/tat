@@ -1,4 +1,5 @@
 import { Agent, type Dispatcher } from 'undici';
+import { isValidTimeout, MAX_TIMEOUT_MS } from '@tat/shared';
 
 let insecureTlsAgent: Agent | undefined;
 
@@ -39,6 +40,11 @@ export async function makeRequest(
     } else {
       requestBody = String(body);
     }
+  }
+
+  if (timeoutMs !== undefined && !isValidTimeout(timeoutMs)) {
+    // Node clamps out-of-range timer delays to 1ms, which would abort every request immediately.
+    throw new TatRequestError(`Invalid timeout ${timeoutMs}ms: expected an integer between 1 and ${MAX_TIMEOUT_MS}`);
   }
 
   let controller: AbortController | undefined;
