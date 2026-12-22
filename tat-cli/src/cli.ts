@@ -23,6 +23,10 @@ export interface RunCommandOptions {
   suite?: string;
   test?: string;
   variables?: string[];
+  /** Read further variables as one JSON object from stdin (`--variables-stdin`). */
+  variablesStdin?: boolean;
+  /** The parsed `--variables-stdin` object. Set by `runCommand`; not a CLI flag. */
+  stdinVariables?: Record<string, string>;
   output: string;
   out?: string;
   bail?: boolean;
@@ -85,7 +89,7 @@ function validateRunOptions(opts: RunCommandOptions): void {
   }
 
   // Malformed --variables apply to every file, so fail once up front rather than per file.
-  parseManualVariables(opts.variables);
+  parseManualVariables(opts.variables, opts.stdinVariables);
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -97,8 +101,66 @@ async function isDirectory(path: string): Promise<boolean> {
   }
 }
 
-function parseManualVariables(entries: string[] | undefined): Record<string, string> {
+/** Upper bound for `--variables-stdin` input; variables are short strings, not payloads. */
+export const MAX_STDIN_VARIABLES_BYTES = 1024 * 1024;
+
+const STDIN_VARIABLES_FORMAT = 'Expected one JSON object whose values are all strings, for example {"token":"..."}.';
+
+/**
+ * Parses `--variables-stdin` input. The messages never repeat any part of the input, because
+ * this channel exists to carry secrets.
+ */
+export function parseStdinVariables(text: string): Record<string, string> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error(`Invalid --variables-stdin input: not valid JSON. ${STDIN_VARIABLES_FORMAT}`);
+  }
+
+  if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error(`Invalid --variables-stdin input. ${STDIN_VARIABLES_FORMAT}`);
+  }
+
   const variables = Object.create(null) as Record<string, string>;
+  for (const [key, value] of Object.entries(parsed)) {
+    if (key.trim().length === 0 || typeof value !== 'string') {
+      throw new Error(`Invalid --variables-stdin input. ${STDIN_VARIABLES_FORMAT}`);
+    }
+    variables[key] = value;
+  }
+  return variables;
+}
+
+/** Reads `--variables-stdin` input to the end of the stream. */
+export async function readStdinVariables(
+  stream: AsyncIterable<Buffer | string> & { isTTY?: boolean } = process.stdin,
+): Promise<Record<string, string>> {
+  if (stream.isTTY) {
+    throw new Error(`--variables-stdin reads variables from piped input, but stdin is a terminal. ${STDIN_VARIABLES_FORMAT}`);
+  }
+
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of stream) {
+    const buffer = typeof chunk === 'string' ? Buffer.from(chunk, 'utf-8') : chunk;
+    size += buffer.length;
+    if (size > MAX_STDIN_VARIABLES_BYTES) {
+      throw new Error(`Invalid --variables-stdin input: larger than ${MAX_STDIN_VARIABLES_BYTES} bytes.`);
+    }
+    chunks.push(buffer);
+  }
+
+  return parseStdinVariables(Buffer.concat(chunks).toString('utf-8'));
+}
+
+/** Merges variables from stdin and `--variables`; an explicit `--variables` entry wins. */
+function parseManualVariables(
+  entries: string[] | undefined,
+  stdinVariables?: Record<string, string>,
+): Record<string, string> {
+  const variables = Object.create(null) as Record<string, string>;
+  for (const [key, value] of Object.entries(stdinVariables ?? {})) variables[key] = value;
 
   for (const entry of entries ?? []) {
     const separator = entry.indexOf('=');
@@ -142,7 +204,7 @@ export async function runSingleFile(
   },
 ): Promise<RunResult | null> {
   return withTlsVerificationSetting(opts.insecure, async () => {
-    const manualVariables = parseManualVariables(opts.variables);
+    const manualVariables = parseManualVariables(opts.variables, opts.stdinVariables);
     let tatFile: Awaited<ReturnType<typeof loadAndValidate>>['tatFile'];
     let env: Record<string, string>;
 
@@ -309,8 +371,12 @@ async function runDirectory(dirPath: string, opts: RunCommandOptions): Promise<v
   process.exit(multiResult.failed > 0 ? 1 : 0);
 }
 
-export async function runCommand(file: string, opts: RunCommandOptions): Promise<void> {
+export async function runCommand(file: string, options: RunCommandOptions): Promise<void> {
   try {
+    // Stdin is read once, before anything else, so the values never appear in process arguments.
+    const opts: RunCommandOptions = options.variablesStdin && options.stdinVariables === undefined
+      ? { ...options, stdinVariables: await readStdinVariables() }
+      : options;
     validateRunOptions(opts);
 
     // Directory mode
@@ -438,6 +504,7 @@ program
   .option('--timeout <ms>', 'request timeout in milliseconds (overrides file-level timeout); MCP files default to 30000', (v) => Number(v))
   .option('--insecure', 'disable TLS certificate verification for HTTPS requests')
   .option('--variables <key=value>', 'supply a manual variable value for the run; repeatable', (value, acc: string[] = []) => [...acc, value], [])
+  .option('--variables-stdin', 'read manual variables as one JSON object from stdin; keeps secrets out of process arguments')
   .action(runCommand);
 
 program

@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 
-import { findPromptVariables, formatVariablePrompt } from '../src/promptVariables';
+import { findPromptVariables, formatVariablePrompt, splitPromptValues } from '../src/promptVariables';
 
 function writeTatFile(tmpDir: string, fileName: string, data: unknown): string {
   const filePath = path.join(tmpDir, fileName);
@@ -219,10 +219,10 @@ describe('findPromptVariables', () => {
     ].join('\n'));
 
     expect(await findPromptVariables(filePath, 'Tools', 'Read')).toEqual([
-      { variable: 'itemId', sourceTestName: 'Create' },
+      { variable: 'itemId', sourceTestName: 'Create', sensitive: true },
     ]);
     expect(await findPromptVariables(filePath, 'Tools', 'Page')).toEqual([
-      { variable: 'cursor', sourceTestName: 'Create' },
+      { variable: 'cursor', sourceTestName: 'Create', sensitive: true },
     ]);
   });
 
@@ -249,8 +249,8 @@ describe('findPromptVariables', () => {
       '          name: "{{token}}"',
     ].join('\n'));
     const expected = [
-      { variable: 'mcpUrl', mcpField: 'headers' },
-      { variable: 'token', mcpField: 'headers' },
+      { variable: 'mcpUrl', mcpField: 'headers', sensitive: true },
+      { variable: 'token', mcpField: 'headers', sensitive: true },
     ];
 
     expect(await findPromptVariables(filePath, undefined, undefined)).toEqual(expected);
@@ -261,14 +261,84 @@ describe('findPromptVariables', () => {
 
   it('marks a variable used only in the MCP url, and asks nothing when env defines everything', async () => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tat-prompt-'));
-    const missing = writeTextFile(tmpDir, 'a.tat.yml', 'mcp:\n  url: "{{mcpUrl}}"\nsuites: []\n');
-    const defined = writeTextFile(tmpDir, 'b.tat.yml', 'env:\n  mcpUrl: http://127.0.0.1:1/mcp\nmcp:\n  url: "{{mcpUrl}}"\nsuites: []\n');
-    const withSetup = writeTextFile(tmpDir, 'c.tat.yml', 'setup: node login.js\nmcp:\n  url: "{{mcpUrl}}"\nsuites: []\n');
+    const oneTest = 'suites:\n  - name: S\n    tests:\n      - name: T\n        method: tools/list\n';
+    const missing = writeTextFile(tmpDir, 'a.tat.yml', `mcp:\n  url: "{{mcpUrl}}"\n${oneTest}`);
+    const defined = writeTextFile(tmpDir, 'b.tat.yml', `env:\n  mcpUrl: http://127.0.0.1:1/mcp\nmcp:\n  url: "{{mcpUrl}}"\n${oneTest}`);
+    const withSetup = writeTextFile(tmpDir, 'c.tat.yml', `setup: node login.js\nmcp:\n  url: "{{mcpUrl}}"\n${oneTest}`);
 
-    expect(await findPromptVariables(missing, undefined, undefined)).toEqual([{ variable: 'mcpUrl', mcpField: 'url' }]);
+    expect(await findPromptVariables(missing, undefined, undefined)).toEqual([{ variable: 'mcpUrl', mcpField: 'url', sensitive: true }]);
     expect(await findPromptVariables(defined, undefined, undefined)).toEqual([]);
     // setup may define anything, so nothing is asked.
     expect(await findPromptVariables(withSetup, undefined, undefined)).toBeNull();
+  });
+
+  it('asks for no MCP connection variables when everything selected is skipped', async () => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'tat-prompt-'));
+    const mcp = 'mcp:\n  url: "{{mcpUrl}}"\n  headers:\n    Authorization: "Bearer {{token}}"\n';
+    const allSkipped = writeTextFile(tmpDir, 'all.tat.yml', [
+      mcp + 'suites:',
+      '  - name: Skipped suite',
+      '    skip: true',
+      '    tests:',
+      '      - name: Inside',
+      '        method: tools/list',
+      '  - name: Skipped tests',
+      '    tests:',
+      '      - name: Off',
+      '        skip: true',
+      '        method: tools/list',
+    ].join('\n'));
+    const partly = writeTextFile(tmpDir, 'partly.tat.yml', [
+      mcp + 'suites:',
+      '  - name: Skipped suite',
+      '    skip: true',
+      '    tests:',
+      '      - name: Inside',
+      '        method: tools/list',
+      '  - name: Mixed',
+      '    tests:',
+      '      - name: Off',
+      '        skip: true',
+      '        method: tools/list',
+      '      - name: On',
+      '        method: tools/list',
+    ].join('\n'));
+    const empty = writeTextFile(tmpDir, 'empty.tat.yml', mcp + 'suites: []\n');
+    const connection = [
+      { variable: 'mcpUrl', mcpField: 'url', sensitive: true },
+      { variable: 'token', mcpField: 'headers', sensitive: true },
+    ];
+
+    // File, suite and individual-test selections where nothing would run.
+    expect(await findPromptVariables(allSkipped, undefined, undefined)).toEqual([]);
+    expect(await findPromptVariables(allSkipped, 'Skipped suite', undefined)).toEqual([]);
+    expect(await findPromptVariables(allSkipped, 'Skipped tests', undefined)).toEqual([]);
+    expect(await findPromptVariables(allSkipped, 'Skipped suite', 'Inside')).toEqual([]);
+    expect(await findPromptVariables(allSkipped, 'Skipped tests', 'Off')).toEqual([]);
+    expect(await findPromptVariables(empty, undefined, undefined)).toEqual([]);
+
+    // The same file shapes still ask as soon as one selected test would run.
+    expect(await findPromptVariables(partly, undefined, undefined)).toEqual(connection);
+    expect(await findPromptVariables(partly, 'Mixed', undefined)).toEqual(connection);
+    expect(await findPromptVariables(partly, 'Mixed', 'On')).toEqual(connection);
+    expect(await findPromptVariables(partly, 'Mixed', 'Off')).toEqual([]);
+    expect(await findPromptVariables(partly, 'Skipped suite', undefined)).toEqual([]);
+    expect(await findPromptVariables(partly, 'Skipped suite', 'Inside')).toEqual([]);
+  });
+
+  it('routes every value of an MCP file through stdin and HTTP values through arguments', () => {
+    expect(splitPromptValues(
+      [
+        { variable: 'token', mcpField: 'headers', sensitive: true },
+        { variable: 'cursor', sourceTestName: 'Create', sensitive: true },
+        { variable: 'workspaceId', sourceTestName: 'Create workspace' },
+        { variable: 'unanswered', sourceTestName: 'Other' },
+      ],
+      { token: 'SECRET', cursor: 'c1', workspaceId: 'ws-1' },
+    )).toEqual({
+      variables: { workspaceId: 'ws-1' },
+      secretVariables: { token: 'SECRET', cursor: 'c1' },
+    });
   });
 
   it('leaves unreadable files to the CLI for file and suite runs, and asks nothing for HTTP files', async () => {

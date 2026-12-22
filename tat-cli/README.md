@@ -1022,7 +1022,7 @@ Exit codes are unchanged: `0` when everything passes, `1` when a test fails (ass
 
 ### Security notes
 
-- Header values, the endpoint URL, session IDs and server error text are never printed in errors or reports. Keep tokens out of test files: pass them with `--variables`, an env file, `setup` or `--env-cmd`.
+- Header values, the endpoint URL, session IDs and server error text are never printed in errors or reports. Keep tokens out of test files: pass them with `--variables-stdin`, an env file, `setup` or `--env-cmd`. `--variables token=...` also works, but other local processes can read a command line, so prefer `--variables-stdin` for secrets (`echo '{"token":"..."}' | tat run file.tat.yml --variables-stdin`).
 - A tool result is data. `tat` never executes or follows anything a tool returns. A result body appears in output only when the test asks for it with `response`; captured values are shown in output, so do not capture secrets.
 - `--insecure` turns off TLS certificate verification for the whole run, MCP connections included. The automatic exemption for `localhost` certificates applies to HTTP test files only.
 
@@ -1058,6 +1058,7 @@ tat run ./tests/          # runs all tat files in the directory
 | `--insecure` | Disable TLS certificate verification for HTTPS requests. Intended only for trusted non-local development endpoints with self-signed certificates. |
 | `--test <name>` | Run a single test by name. Requires `--suite`. |
 | `--variables <key=value>` | Supply a manual variable value for the run. Repeat the flag to provide multiple values. Manual values override env, setup, env-cmd, and captured values. |
+| `--variables-stdin` | Read manual variables from stdin as one JSON object of strings, for example `{"token":"..."}`. Use it for secrets: unlike `--variables`, the values never appear in the process arguments. A `--variables` entry with the same key wins. Stdin is read to its end before anything runs, so a `setup` or `--env-cmd` command cannot also read from it. Invalid input is a configuration error (exit code `2`) and is never echoed. |
 
 **Examples:**
 

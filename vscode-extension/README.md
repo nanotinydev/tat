@@ -100,7 +100,8 @@ The extension discovers files matching `**/*.tat.{json,yml,yaml}`. Name your tes
 ### MCP test files
 
 - MCP test files need a `tat` CLI version that supports them. An older CLI reports the file as invalid.
-- Before any run of an MCP test file (file, suite or single test), the extension asks for each `{{variable}}` used in `mcp.url` or `mcp.headers` that the file's `env` does not define, and forwards the values via `--variables`. Values for `mcp.headers` are masked while you type. Values you enter are shown as `***` in the logged command line. As with captured values, nothing is asked when the file uses `setup`.
+- Before a run of an MCP test file (file, suite or single test), the extension asks for each `{{variable}}` used in `mcp.url` or `mcp.headers` that the file's `env` does not define. Values for `mcp.headers` are masked while you type. Nothing is asked when the file uses `setup`, or when every selected test is skipped (the CLI makes no connection then either).
+- Every value you enter for an MCP test file is sent to the CLI through its standard input (`--variables-stdin`), not on the command line, so a token is never visible in the process arguments or in the logged command. This needs a CLI that supports MCP test files; an older CLI is reported as too old instead of falling back to the command line. Values entered for HTTP test files are still forwarded via `--variables` (shown as `***` in the logged command) so that older CLIs keep working.
 - For a single test, values normally captured by earlier tests are also asked for when the test's `params` use them.
 - The extension never reads or displays values stored in env files while prompting.
 - Test Results show the MCP result under *Response Body* when the test sets `response`. There is no response status or headers for MCP tests. A test that fails with both an error (for example a tool error) and failed assertions shows both.

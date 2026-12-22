@@ -37,6 +37,11 @@ export interface RunFileOptions {
   suiteName?: string;
   testName?: string;
   variables?: Record<string, string>;
+  /**
+   * Values that may be credentials. They are written to the CLI's stdin (`--variables-stdin`)
+   * and never placed in the process arguments, which other local processes can read.
+   */
+  secretVariables?: Record<string, string>;
   timeout?: number;
   cliPath?: string;
   cwd?: string;
@@ -189,6 +194,8 @@ export function startRunFile(
   const { bin, args: prefixArgs } = resolveTatBinary(workspaceFolders, opts.cliPath);
   const cwd = opts.cwd ?? path.dirname(filePath);
   const timeout = opts.timeout ?? 30000;
+  const secretVariables = opts.secretVariables ?? {};
+  const hasSecretVariables = Object.keys(secretVariables).length > 0;
   const args = [
     ...prefixArgs,
     'run',
@@ -198,6 +205,7 @@ export function startRunFile(
     ...(opts.suiteName ? ['--suite', opts.suiteName] : []),
     ...(opts.testName ? ['--test', opts.testName] : []),
     ...Object.entries(opts.variables ?? {}).flatMap(([key, value]) => ['--variables', `${key}=${value}`]),
+    ...(hasSecretVariables ? ['--variables-stdin'] : []),
   ];
   const shell = needsShell(bin);
   const execBin = shell ? shellQuote(bin) : bin;
@@ -210,6 +218,11 @@ export function startRunFile(
   let rejectResult: ((reason: Error) => void) | undefined;
 
   const child = spawn(execBin, execArgs, { cwd, shell });
+
+  // Always close stdin so the CLI never waits on it. A write failure (the child already
+  // exited) is reported through the close/error handlers below, not here.
+  child.stdin?.on('error', () => undefined);
+  child.stdin?.end(hasSecretVariables ? JSON.stringify(secretVariables) : undefined);
 
   const result = new Promise<RunFileResult>((resolve, reject) => {
     rejectResult = reject;
@@ -267,6 +280,14 @@ export function startRunFile(
         } catch (error) {
           rejectOnce(error instanceof Error ? error : new Error(String(error)));
         }
+        return;
+      }
+
+      if (hasSecretVariables && /unknown option .*--variables-stdin/i.test(stderr)) {
+        rejectOnce(new Error(
+          'This tat CLI is too old to receive MCP variables safely (it has no --variables-stdin option). ' +
+          'Update @nanotiny/tiny-api-test, or define the variables in env instead of entering them when prompted.',
+        ));
         return;
       }
 

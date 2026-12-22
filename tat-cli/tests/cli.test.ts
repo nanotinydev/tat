@@ -21,7 +21,7 @@ vi.mock('../src/reporter.js', () => ({
   multiLiveSummary: vi.fn().mockReturnValue(''),
 }));
 
-import { runCommand, validateCommand, discoverTestFiles } from '../src/cli.js';
+import { runCommand, validateCommand, discoverTestFiles, parseStdinVariables, readStdinVariables, MAX_STDIN_VARIABLES_BYTES } from '../src/cli.js';
 import * as runner from '../src/runner.js';
 import * as reporter from '../src/reporter.js';
 import type { RunResult } from '../src/types.js';
@@ -249,6 +249,19 @@ describe('runCommand', () => {
     expect(variables.__proto__).toBe('polluted');
   });
 
+  it('merges --variables-stdin values with --variables, and --variables wins', async () => {
+    await runCommand('test.json', {
+      output: 'console',
+      variables: ['workspaceId=from-flag'],
+      stdinVariables: { workspaceId: 'from-stdin', token: 'STDIN-SECRET' },
+    });
+
+    const variables = vi.mocked(runner.run).mock.calls[0][2]?.variables as Record<string, string>;
+    expect(Object.getPrototypeOf(variables)).toBeNull();
+    expect({ ...variables }).toEqual({ workspaceId: 'from-flag', token: 'STDIN-SECRET' });
+    expect(exitSpy).toHaveBeenCalledWith(0);
+  });
+
   it('exits with code 2 when a --variables entry is malformed', async () => {
     await runCommand('test.json', { output: 'console', variables: ['workspaceId'] });
 
@@ -282,6 +295,48 @@ describe('runCommand', () => {
       'Selected test "Create project" in suite "Suite" requires "{{workspaceId}}", which is normally captured by earlier test "Create workspace".',
     );
     expect(exitSpy).toHaveBeenCalledWith(2);
+  });
+});
+
+describe('--variables-stdin input', () => {
+  async function* chunks(...parts: string[]) {
+    for (const part of parts) yield Buffer.from(part, 'utf-8');
+  }
+
+  it('reads one JSON object of strings, across chunks, into a null-prototype object', async () => {
+    const variables = await readStdinVariables(chunks('{"token":"abc",', '"__proto__":"x","url":"http://h/mcp"}'));
+
+    expect(Object.getPrototypeOf(variables)).toBeNull();
+    expect({ ...variables }).toEqual({ token: 'abc', url: 'http://h/mcp', ['__proto__']: 'x' });
+    expect(Object.hasOwn(variables, '__proto__')).toBe(true);
+  });
+
+  it.each([
+    ['not JSON', 'SECRET-VALUE not json'],
+    ['an array', '["SECRET-VALUE"]'],
+    ['a string', '"SECRET-VALUE"'],
+    ['null', 'null'],
+    ['a non-string value', '{"token":{"nested":"SECRET-VALUE"}}'],
+    ['a number value', '{"token":12345}'],
+    ['an empty key', '{"":"SECRET-VALUE"}'],
+    ['empty input', ''],
+  ])('rejects %s without repeating the input', (_label, input) => {
+    let message = '';
+    try {
+      parseStdinVariables(input);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+
+    expect(message).toMatch(/^Invalid --variables-stdin input/);
+    expect(message).not.toContain('SECRET-VALUE');
+    expect(message).not.toContain('12345');
+  });
+
+  it('rejects a terminal and oversized input', async () => {
+    const tty = Object.assign(chunks('{}'), { isTTY: true });
+    await expect(readStdinVariables(tty)).rejects.toThrow(/stdin is a terminal/);
+    await expect(readStdinVariables(chunks('x'.repeat(MAX_STDIN_VARIABLES_BYTES), 'xx'))).rejects.toThrow(/larger than/);
   });
 });
 

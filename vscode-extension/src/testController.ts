@@ -4,7 +4,7 @@ import { parseTestFile } from './fileParser';
 import { startRunFile, validateFile, TatNotFoundError, TatRunCancelledError } from './tatRunner';
 import { collectRunTargets, type RunTreeNode, type RunTargetSelection } from './runTargets';
 import type { RunResult, TestResult } from './types';
-import { findPromptVariables, formatVariablePrompt } from './promptVariables';
+import { findPromptVariables, formatVariablePrompt, splitPromptValues, type PromptValues } from './promptVariables';
 import { formatFailedAssertion, formatFailureMessages, formatTestResultResponseLines } from './resultFormatting';
 
 interface RunTarget {
@@ -151,7 +151,8 @@ export class TatTestController {
         const activeRun = startRunFile(target.fileUri.fsPath, workspaceFolders, {
           suiteName: target.suiteFilter,
           testName: target.testFilter,
-          variables: manualVariables,
+          variables: manualVariables.variables,
+          secretVariables: manualVariables.secretVariables,
           cliPath,
           timeout,
           insecureTls,
@@ -240,7 +241,7 @@ export class TatTestController {
 
   private async promptForMissingVariables(
     target: RunTarget,
-  ): Promise<Record<string, string> | undefined> {
+  ): Promise<PromptValues | undefined> {
     const missing = await findPromptVariables(
       target.fileUri.fsPath,
       target.suiteFilter,
@@ -248,7 +249,7 @@ export class TatTestController {
     );
 
     if (missing === null) {
-      return {};
+      return { variables: {}, secretVariables: {} };
     }
 
     const values: Record<string, string> = {};
@@ -270,7 +271,7 @@ export class TatTestController {
       values[entry.variable] = value;
     }
 
-    return values;
+    return splitPromptValues(missing, values);
   }
 
   private applyRunResult(

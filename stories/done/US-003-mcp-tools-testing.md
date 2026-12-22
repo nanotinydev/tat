@@ -78,7 +78,7 @@ Read [epic](../epics/mcp-testing.md), [AGENTS.md](../../AGENTS.md), and repo-loc
 
 - Error text comes only from `McpAdapterError` fixed wording or two fixed executor messages; tool-returned text is never copied into an error.
 - `mcp.url`/`mcp.headers` are resolved once from file-level variables; captures cannot change them.
-- The extension masks typed `mcp.headers` values and its logged command line already redacts `--variables`.
+- The extension masks typed `mcp.headers` values. Every value entered for an MCP file reaches the CLI through stdin (`--variables-stdin`), so it is in neither the process arguments nor the logged command line (review follow-up below).
 - No real endpoints, tokens or household data in fixtures or docs. Not published; version not bumped.
 
 **Gaps and decisions**
@@ -91,6 +91,18 @@ Read [epic](../epics/mcp-testing.md), [AGENTS.md](../../AGENTS.md), and repo-loc
 - A failed test can now carry both `error` and failed assertions. The JSON shape is unchanged; console, JUnit and the extension print both.
 - New test-only devDependencies: `ajv` 8.20.0 and `fast-xml-parser` 5.12.1 (exact pins).
 - No live Kinnuvo run is part of this story; that is an opt-in smoke test requiring owner approval.
+
+**Review follow-up (PR 24 review, 2026-12-22)**
+
+Three findings were raised in review and fixed on the same branch, each with regression tests:
+
+- P2, credentials in process arguments: the CLI gained `--variables-stdin` (one JSON object of strings on stdin; input is never echoed; `--variables` unchanged and wins for a duplicate key). The extension sends every value entered for an MCP file through it and does not fall back to arguments for an older CLI. Tests: `tat-cli/tests/cli.test.ts` (parsing, merge, rejection without echo, TTY, size limit), `vscode-extension/tests/tatRunner.test.ts` (spawned argv and diagnostics contain no secret; stdin payload; old-CLI message), `tests/contracts/mcp.contract.test.ts` (built CLI run through stdin; malformed input exits 2 with no request).
+- P2, inherited property names: the missing-variable guard uses `Object.hasOwn`. Tests in `tat-cli/tests/mcp/testExecutor.test.ts` cover `constructor`, `toString`, `hasOwnProperty`, `__proto__` (no session created) and a legitimately defined own property.
+- P3, prompting when nothing runs: the extension asks for MCP connection variables only when a selected test is executable. `vscode-extension/tests/promptVariables.test.ts` covers all-skipped file, suite and individual-test selections.
+
+Commands after the fixes: `npm run verify` exit 0 on Node 24.22.2 and on Node 22.14.0 (374 CLI, 102 extension/shared, 49 contract tests); `npm run smoke:packaged-cli` passed on Node 24.22.2.
+
+Decision: values entered for HTTP test files still travel as `--variables` arguments, so the extension keeps working with CLIs that predate `--variables-stdin`. Stdin is consumed before `setup`/`--env-cmd` run, so those commands cannot read from it when the flag is used (documented).
 
 ## Risks / blockers
 

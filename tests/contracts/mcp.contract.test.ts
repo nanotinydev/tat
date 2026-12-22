@@ -48,11 +48,11 @@ afterEach(async () => {
   mcp = undefined;
 });
 
-async function runTat(args: string[]): Promise<{ status: number | null; stdout: string; stderr: string }> {
+async function runTat(args: string[], stdin?: string): Promise<{ status: number | null; stdout: string; stderr: string }> {
   return await new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [cliPath, ...args], {
       cwd: rootDir,
-      stdio: ['ignore', 'pipe', 'pipe'],
+      stdio: [stdin === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
       env: { ...process.env, NO_COLOR: '1', FORCE_COLOR: '0' },
     });
 
@@ -62,6 +62,7 @@ async function runTat(args: string[]): Promise<{ status: number | null; stdout: 
     child.stderr.on('data', (chunk) => { stderr += chunk.toString(); });
     child.on('error', reject);
     child.on('close', (status) => resolve({ status, stdout, stderr }));
+    child.stdin?.end(stdin);
   });
 }
 
@@ -275,13 +276,16 @@ describe('MCP test files: built CLI against a local MCP server, read through the
 
     // The extension finds the same variables (the connection's and the captured one) and asks for them...
     expect(await findPromptVariables(fixture, 'Capture flow', 'Echo the captured value')).toEqual([
-      { variable: 'mcpUrl', mcpField: 'url' },
-      { variable: 'mcpToken', mcpField: 'headers' },
-      { variable: 'echoed', sourceTestName: 'Echo a variable' },
+      { variable: 'mcpUrl', mcpField: 'url', sensitive: true },
+      { variable: 'mcpToken', mcpField: 'headers', sensitive: true },
+      { variable: 'echoed', sourceTestName: 'Echo a variable', sensitive: true },
     ]);
 
-    // ...and passes it the way the CLI expects.
-    const output = await runTat(['run', fixture, '--output', 'json', ...selection, ...mcpVars(server), '--variables', 'echoed=prompted']);
+    // ...and passes them the way the CLI expects: through stdin, so no value is in the arguments.
+    const stdinArgs = ['run', fixture, '--output', 'json', ...selection, '--variables-stdin'];
+    expect(stdinArgs.join(' ')).not.toContain(TOKEN);
+    const output = await runTat(stdinArgs, JSON.stringify({ mcpUrl: server.url, mcpToken: TOKEN, echoed: 'prompted' }));
+    expectNoSecrets(output, server);
     expect(output.status).toBe(0);
     const parsed = parseRunOutput(output.stdout, 'tat run');
     expect(parsed.total).toBe(1);
@@ -321,6 +325,20 @@ describe('MCP test files: built CLI against a local MCP server, read through the
     expect(parsed.failed).toBe(2);
     expect(parsed.suites[0].tests[0].error).toBeTruthy();
     expectNoSecrets(output);
+  });
+
+  it('rejects malformed --variables-stdin input (exit 2) without repeating it or contacting the server', async () => {
+    const server = await startMcp();
+    const args = ['run', path.join(mcpDir, 'mcp-pass.tat.json'), '--output', 'json', '--variables-stdin'];
+
+    for (const input of [`{"mcpToken": "${TOKEN}"`, `["${TOKEN}"]`, `{"mcpToken": {"value": "${TOKEN}"}}`]) {
+      const output = await runTat(args, input);
+      expect(output.status).toBe(2);
+      expect(output.stdout).toBe('');
+      expect(output.stderr).toContain('Invalid --variables-stdin input');
+      expectNoSecrets(output, server);
+    }
+    expect(server.requests).toHaveLength(0);
   });
 
   it('treats undefined mcp variables as a configuration error (exit 2) without output on stdout', async () => {

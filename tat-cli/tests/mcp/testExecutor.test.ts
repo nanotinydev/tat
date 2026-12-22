@@ -81,6 +81,34 @@ describe('createMcpExecutor — configuration', () => {
     expect(fake.created).toHaveLength(0);
   });
 
+  it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+    'treats the inherited property name "%s" as undefined, without creating a session',
+    (name) => {
+      const fake = fakeSession();
+      const executor = createMcpExecutor(
+        { transport: 'streamable-http', url: 'http://127.0.0.1:9/mcp', headers: { 'X-Test': `{{${name}}}` } },
+        { createSession: fake.createSession },
+      );
+
+      expect(() => executor.prepare({})).toThrow(ConfigurationError);
+      expect(() => executor.prepare({})).toThrow(`"{{${name}}}"`);
+      expect(fake.created).toHaveLength(0);
+      expect(fake.session.connect).not.toHaveBeenCalled();
+    },
+  );
+
+  it('accepts a variable whose name matches an inherited property when it is really defined', async () => {
+    const fake = fakeSession();
+    const executor = createMcpExecutor(
+      { transport: 'streamable-http', url: 'http://127.0.0.1:9/mcp', headers: { 'X-Test': '{{constructor}}-{{toString}}' } },
+      { createSession: fake.createSession },
+    );
+
+    await executor.prepare({ constructor: 'own', toString: 'value' } as unknown as Record<string, string>);
+
+    expect(fake.created[0].headers).toEqual({ 'X-Test': 'own-value' });
+  });
+
   it('turns an unusable url into a configuration error that does not repeat it', async () => {
     const executor = createMcpExecutor({ transport: 'streamable-http', url: 'ftp://user:PASSWORD@host/mcp' });
 

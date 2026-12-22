@@ -96,7 +96,13 @@ an operation. `2`: schema errors, undefined `mcp` variables, an unusable `mcp.ur
 
 No MCP engine. The extension validates with the shared schema, runs the CLI, and reads the same
 `RunResult`. `promptVariables.ts` additionally asks for undefined `mcp.url`/`mcp.headers`
-variables for any run of an MCP file (header values masked) and scans `params` for captured values.
+variables before a run of an MCP file (header values masked) and scans `params` for captured values.
+Like the CLI, it asks for no connection variables when no selected test would run (suite or test
+`skip`). Every value entered for an MCP file is marked `sensitive` and travels to the CLI through
+stdin (`--variables-stdin`, one JSON object of strings), never through process arguments, which
+other local processes can read. There is no fallback to `--variables` for an older CLI. The
+missing-variable guard in `prepare` uses own-property semantics (`Object.hasOwn`), the same as
+interpolation, so inherited names such as `constructor` count as undefined.
 
 ## Not in scope
 

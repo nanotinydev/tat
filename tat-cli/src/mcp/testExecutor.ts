@@ -47,7 +47,9 @@ export function createMcpExecutor(config: McpConfig, options: McpExecutorOptions
 
   return {
     prepare(fileVars) {
-      const missing = [...new Set(mcpConfigVarRefs(config))].filter((ref) => !(ref in fileVars));
+      // Own properties only, as interpolation does: `in` would accept inherited names such as
+      // "constructor" and let an unresolved "{{constructor}}" reach the server.
+      const missing = [...new Set(mcpConfigVarRefs(config))].filter((ref) => !Object.hasOwn(fileVars, ref));
       if (missing.length > 0) {
         const refs = missing.map((ref) => `"{{${ref}}}"`).join(', ');
         const flags = missing.map((ref) => `--variables ${ref}=<value>`).join(' ');
