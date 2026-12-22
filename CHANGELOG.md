@@ -3,6 +3,7 @@
 ## Unreleased
 
 - **Breaking:** the CLI now requires Node.js 22 or later (`engines.node` is `>=22`, was `>=18.17`). Node.js 18 and 20 are end-of-life and no longer supported; stay on `@nanotiny/tiny-api-test` 1.x if you cannot upgrade yet. Node.js 24 is the default for development, builds and publishing, and CI runs on Node.js 22, 24 and 26
+- The CLI package now depends on the official MCP client SDK (`@modelcontextprotocol/client` 2.6.0, Apache-2.0), pinned to an exact version, in preparation for MCP server testing. Nothing user-facing uses it yet: there is no new test-file syntax, flag or output
 - The VS Code extension still runs inside VS Code's own runtime, but it starts the `tat` CLI with the Node.js found on your `PATH`, so that Node.js must be 22 or later. See the extension README for how to point it at a compatible CLI
 - **Behavior change:** unknown keys on suites and tests (e.g. a misspelled `asserts`) now fail validation with exit code 2, matching `schema.json`. Previously the key was silently ignored and the test could pass with no assertions
 - Unknown top-level keys (for example a `common:` key holding YAML anchors) are still accepted, with a warning. Keys starting with `x-` are allowed at the top level, on suites and on tests, with no warning
