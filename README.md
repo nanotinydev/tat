@@ -51,6 +51,8 @@ npx @nanotiny/tiny-api-test run users.tat.yml
 
 ## Install
 
+The CLI needs Node.js 22 or later (Node.js 24 recommended). Node.js 18 and 20 are no longer supported; stay on `@nanotiny/tiny-api-test` 1.x if you cannot upgrade yet.
+
 CLI:
 
 ```bash
@@ -78,6 +80,8 @@ code --install-extension nanotiny.tat-test-runner
 - `docs/` — planning documents and design notes
 
 ## Common Commands
+
+Development uses Node.js 24 (see `.nvmrc`; run `nvm use`). Node.js 22 is the minimum supported version, and CI runs `npm run verify` on Node.js 22, 24 and 26.
 
 ```bash
 npm install

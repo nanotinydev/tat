@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -34,7 +34,9 @@ try {
   }
 
   runNpm(['init', '-y'], { cwd: installDir, stdio: 'ignore' });
-  runNpm(['install', '--silent', tarballPath], { cwd: installDir, stdio: 'inherit' });
+  // --engine-strict turns an unsatisfied "engines.node" range into an install failure, so running
+  // this script on the minimum supported Node proves the published range admits that runtime.
+  runNpm(['install', '--silent', '--engine-strict', tarballPath], { cwd: installDir, stdio: 'inherit' });
 
   const installedCli = path.join(
     installDir,
@@ -47,6 +49,24 @@ try {
 
   if (!existsSync(installedCli)) {
     throw new Error(`Installed CLI entrypoint not found: ${installedCli}`);
+  }
+
+  const readJson = (file) => JSON.parse(readFileSync(file, 'utf-8'));
+  const installedPkg = readJson(path.join(path.dirname(installedCli), '..', 'package.json'));
+  const rootEngines = readJson(path.join(rootDir, 'package.json')).engines?.node;
+  if (!installedPkg.engines?.node || installedPkg.engines.node !== rootEngines) {
+    throw new Error(
+      `Packaged CLI engines.node (${installedPkg.engines?.node}) does not match the workspace root (${rootEngines}).`,
+    );
+  }
+
+  const reportedVersion = execFileSync(
+    process.execPath,
+    [installedCli, '--version'],
+    { cwd: installDir, encoding: 'utf-8' },
+  ).trim();
+  if (reportedVersion !== installedPkg.version) {
+    throw new Error(`Packaged CLI reported version ${reportedVersion}, expected ${installedPkg.version}.`);
   }
 
   const fixturePath = path.join(installDir, 'smoke.tat.json');
@@ -80,7 +100,9 @@ try {
     throw new Error(`Packaged CLI smoke check did not report success.\n${output}`);
   }
 
-  console.log(`Packaged CLI smoke check passed: ${packedName}`);
+  console.log(
+    `Packaged CLI smoke check passed: ${packedName} on Node ${process.version} (engines.node ${installedPkg.engines.node})`,
+  );
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });
 }

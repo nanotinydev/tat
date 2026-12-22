@@ -7,6 +7,10 @@ Assertions and captures are powered by [`@nanotiny/json-expression`](https://www
 
 ---
 
+## Requirements
+
+Node.js 22 or later. Node.js 24 is the version used to develop, build and publish `tat`; CI also runs on Node.js 22 and 26. Node.js 18 and 20 are no longer supported — stay on `@nanotiny/tiny-api-test` 1.x if you cannot upgrade yet.
+
 ## Installation
 
 ```bash
