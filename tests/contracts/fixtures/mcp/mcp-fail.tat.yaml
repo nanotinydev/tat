@@ -1,0 +1,38 @@
+mcp:
+  transport: streamable-http
+  url: "{{mcpUrl}}"
+  headers:
+    Authorization: "Bearer {{mcpToken}}"
+suites:
+  - name: Failures
+    tests:
+      - name: Tool error without expectError
+        method: tools/call
+        params:
+          name: fail
+      - name: Normal result with expectError
+        method: tools/call
+        expectError: true
+        params:
+          name: echo
+          arguments:
+            message: fine
+      - name: Assertion failure
+        method: tools/call
+        params:
+          name: echo
+          arguments:
+            message: actual
+        assert:
+          - "structuredContent.message == 'expected'"
+      - name: Unknown tool
+        method: tools/call
+        expectError: true
+        params:
+          name: no-such-tool
+      - name: Mutation after failures
+        method: tools/call
+        params:
+          name: increment
+        assert:
+          - "structuredContent.count == 1"

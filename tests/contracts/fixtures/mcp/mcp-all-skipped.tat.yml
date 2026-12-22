@@ -1,0 +1,8 @@
+mcp:
+  url: "{{mcpUrl}}"
+suites:
+  - name: Nothing to run
+    tests:
+      - name: Skipped list
+        method: tools/list
+        skip: true

@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -114,8 +114,39 @@ try {
     throw new Error(`Packaged CLI smoke check did not report success.\n${output}`);
   }
 
+  // An MCP test file loads the MCP executor and SDK, which ship as a separate chunk. Running one
+  // against a port nothing listens on proves the packaged CLI can load and use that code: the
+  // test must fail cleanly (exit 1, valid JSON), not crash on a missing module.
+  const mcpFixturePath = path.join(installDir, 'smoke-mcp.tat.json');
+  writeFileSync(
+    mcpFixturePath,
+    JSON.stringify({
+      mcp: { url: 'http://127.0.0.1:9/mcp' },
+      timeout: 5000,
+      suites: [{ name: 'MCP smoke', tests: [{ name: 'list', method: 'tools/list' }] }],
+    }, null, 2),
+    'utf-8',
+  );
+
+  const mcpRun = spawnSync(
+    process.execPath,
+    [installedCli, 'run', mcpFixturePath, '--output', 'json'],
+    { cwd: installDir, encoding: 'utf-8' },
+  );
+  let mcpError;
+  try {
+    mcpError = JSON.parse(mcpRun.stdout).suites[0].tests[0].error;
+  } catch {
+    mcpError = undefined;
+  }
+  if (mcpRun.status !== 1 || typeof mcpError !== 'string' || !mcpError.startsWith('MCP ')) {
+    throw new Error(
+      `Packaged CLI could not run an MCP test file (exit ${mcpRun.status}).\n${mcpRun.stdout}\n${mcpRun.stderr}`,
+    );
+  }
+
   console.log(
-    `Packaged CLI smoke check passed: ${packedName} on Node ${process.version} (engines.node ${installedPkg.engines.node}, ${Object.keys(installedPkg.dependencies ?? {}).length} runtime dependencies importable)`,
+    `Packaged CLI smoke check passed: ${packedName} on Node ${process.version} (engines.node ${installedPkg.engines.node}, ${Object.keys(installedPkg.dependencies ?? {}).length} runtime dependencies importable, MCP test file runnable)`,
   );
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });

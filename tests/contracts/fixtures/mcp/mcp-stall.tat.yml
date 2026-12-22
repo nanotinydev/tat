@@ -1,0 +1,18 @@
+mcp:
+  url: "{{mcpUrl}}"
+  headers:
+    Authorization: "Bearer {{mcpToken}}"
+suites:
+  - name: Timeouts
+    tests:
+      - name: Tool that never answers
+        method: tools/call
+        timeout: 300
+        params:
+          name: stall
+      - name: Session still usable afterwards
+        method: tools/call
+        params:
+          name: increment
+        assert:
+          - "structuredContent.count == 1"

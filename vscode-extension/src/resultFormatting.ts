@@ -19,6 +19,19 @@ export function formatFailedAssertion(assertion: AssertionResult): string {
   return `${assertion.expr}${formatActuals(assertion)}${errDetail}`;
 }
 
+/**
+ * Messages explaining why a test failed: the request or MCP error first, then every failed
+ * assertion. An MCP test can have both (a tool error whose assertions also failed).
+ */
+export function formatFailureMessages(testResult: TestResult): string[] {
+  return [
+    ...(testResult.error ? [testResult.error] : []),
+    ...testResult.assertions
+      .filter((assertion) => !assertion.passed)
+      .map((assertion) => `Assertion failed: ${formatFailedAssertion(assertion)}`),
+  ];
+}
+
 export function formatTestResultResponseLines(testResult: TestResult): string[] {
   const lines: string[] = [];
 

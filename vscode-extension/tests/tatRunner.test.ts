@@ -17,6 +17,7 @@ vi.mock('child_process', () => ({
 class FakeChildProcess extends EventEmitter {
   stdout = new EventEmitter();
   stderr = new EventEmitter();
+  stdin = Object.assign(new EventEmitter(), { end: vi.fn() });
   kill = vi.fn(() => true);
 }
 
@@ -111,6 +112,77 @@ describe('startRunFile', () => {
     await expect(handle.result).rejects.toThrow(/--variables apiKey=\*\*\* --variables username=\*\*\*/);
     await expect(handle.result).rejects.not.toThrow('secret-token');
     await expect(handle.result).rejects.not.toThrow('alice');
+  });
+
+  it('sends secret variables through stdin, never in the process arguments or diagnostics', async () => {
+    const child = new FakeChildProcess();
+    spawnMock.mockReturnValue(child);
+    execSyncMock.mockImplementation(() => {
+      throw new Error('tat not on PATH');
+    });
+
+    const { startRunFile } = await import('../src/tatRunner');
+    const handle = startRunFile('/workspace/mcp.tat.yml', [], {
+      variables: { plain: 'visible' },
+      secretVariables: { mcpToken: 'BEARER-SECRET-VALUE', mcpUrl: 'https://secret-host.example/mcp' },
+    });
+
+    const [bin, args] = spawnMock.mock.calls[0] as [string, string[], object];
+    const commandLine = [bin, ...args].join(' ');
+    expect(commandLine).not.toContain('BEARER-SECRET-VALUE');
+    expect(commandLine).not.toContain('secret-host.example');
+    expect(commandLine).not.toContain('mcpToken');
+    expect(args.map((arg) => arg.replaceAll('"', ''))).toContain('--variables-stdin');
+    expect(commandLine).toContain('plain=visible');
+
+    expect(child.stdin.end).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(child.stdin.end.mock.calls[0][0] as string)).toEqual({
+      mcpToken: 'BEARER-SECRET-VALUE',
+      mcpUrl: 'https://secret-host.example/mcp',
+    });
+
+    // A failed parse prints the command for diagnosis: it must not carry the secrets either.
+    child.stdout.emit('data', Buffer.from('{"failed":"nope"}'));
+    child.emit('close', 1);
+    await expect(handle.result).rejects.toThrow(/--variables-stdin/);
+    await expect(handle.result).rejects.not.toThrow('BEARER-SECRET-VALUE');
+    await expect(handle.result).rejects.not.toThrow('secret-host.example');
+  });
+
+  it('closes stdin without the stdin flag when there are no secret variables', async () => {
+    const child = new FakeChildProcess();
+    spawnMock.mockReturnValue(child);
+    execSyncMock.mockImplementation(() => {
+      throw new Error('tat not on PATH');
+    });
+
+    const { startRunFile } = await import('../src/tatRunner');
+    const handle = startRunFile('/workspace/sample.tat.json', [], { variables: { id: '1' }, secretVariables: {} });
+
+    const [, args] = spawnMock.mock.calls[0] as [string, string[], object];
+    expect(args.join(' ')).not.toContain('--variables-stdin');
+    expect(child.stdin.end).toHaveBeenCalledWith(undefined);
+
+    child.stdout.emit('data', Buffer.from('{"passed":1,"failed":0,"skipped":0,"total":1,"durationMs":5,"suites":[]}'));
+    child.emit('close', 0);
+    await expect(handle.result).resolves.toBeDefined();
+  });
+
+  it('explains an old CLI that lacks --variables-stdin instead of falling back to arguments', async () => {
+    const child = new FakeChildProcess();
+    spawnMock.mockReturnValue(child);
+    execSyncMock.mockImplementation(() => {
+      throw new Error('tat not on PATH');
+    });
+
+    const { startRunFile } = await import('../src/tatRunner');
+    const handle = startRunFile('/workspace/mcp.tat.yml', [], { secretVariables: { mcpToken: 'BEARER-SECRET-VALUE' } });
+
+    child.stderr.emit('data', Buffer.from("error: unknown option '--variables-stdin'\n"));
+    child.emit('close', 1);
+
+    await expect(handle.result).rejects.toThrow(/too old to receive MCP variables safely/);
+    expect(spawnMock).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { Suite } from './types.js';
+import type { AnyTest, McpConfig, Suite } from './types.js';
 
 export interface MissingVariable {
   suiteName: string;
@@ -34,8 +34,28 @@ export function extractVarRefs(value: unknown): string[] {
   return refs;
 }
 
+/**
+ * Variable references in the parts of a test that are sent to the server: `url`, `headers` and
+ * `body` for an HTTP test, `params` for an MCP test.
+ */
+export function requestVarRefs(test: AnyTest): string[] {
+  const fields = test as { url?: unknown; headers?: unknown; body?: unknown; params?: unknown };
+  return [
+    ...extractVarRefs(fields.url),
+    ...extractVarRefs(fields.headers),
+    ...extractVarRefs(fields.body),
+    ...extractVarRefs(fields.params),
+  ];
+}
+
+/** Variable references in an MCP test file's root `mcp` object (endpoint URL and headers). */
+export function mcpConfigVarRefs(mcp: McpConfig | undefined): string[] {
+  if (!mcp) return [];
+  return [...extractVarRefs(mcp.url), ...extractVarRefs(mcp.headers)];
+}
+
 export function findMissingVariablesForSelectedTests(
-  suites: Suite[],
+  suites: Suite<AnyTest>[],
   env: Record<string, string>,
   testName: string,
   manualVariables: Record<string, string> = {},
@@ -55,11 +75,7 @@ export function findMissingVariablesForSelectedTests(
       const testSkipped = suiteSkipped || test.skip === true;
 
       if (isSelectedTest && !testSkipped) {
-        const refs = new Set([
-          ...extractVarRefs(test.url),
-          ...extractVarRefs(test.headers),
-          ...extractVarRefs(test.body),
-        ]);
+        const refs = new Set(requestVarRefs(test));
 
         for (const ref of refs) {
           if (selectedKnown.has(ref)) continue;

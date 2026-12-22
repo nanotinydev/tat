@@ -5,10 +5,11 @@ import { validateTatFile, type TatFile } from './schema.js';
 import { interpolate, interpolateDeep } from './interpolate.js';
 import { makeRequest, TatRequestError } from './http.js';
 import { buildContext, runAssertions } from './asserter.js';
+import type { ExecutedTest, TestExecutor } from './execution.js';
 import { runCaptures } from './capturer.js';
 import { parseFileContent, parseEnvFileContent } from './fileFormat.js';
-import { extractVarRefs, findMissingVariablesForSelectedTests, formatMissingVariablesError, type MissingVariable } from './variables.js';
-import type { Suite, Test, TestResult, SuiteResult, RunResult } from './types.js';
+import { findMissingVariablesForSelectedTests, formatMissingVariablesError, mcpConfigVarRefs, requestVarRefs, type MissingVariable } from './variables.js';
+import type { AnyTest, McpConfig, Suite, Test, TestResult, SuiteResult, RunResult } from './types.js';
 
 export class NoTestsMatchedError extends Error {
   readonly code = 'NO_TESTS_MATCHED';
@@ -30,7 +31,7 @@ export class MissingVariablesError extends Error {
   }
 }
 
-export interface RunOptions {
+export interface RunOptions<T extends AnyTest = Test> {
   tags?: string[];
   suiteName?: string;
   testName?: string;
@@ -38,6 +39,11 @@ export interface RunOptions {
   bail?: boolean;
   timeout?: number;
   insecureTls?: boolean;
+  /**
+   * How tests are performed. Defaults to the HTTP executor; an MCP test file supplies its own.
+   * `run()` prepares it before the first executable test and always closes it.
+   */
+  executor?: TestExecutor<T>;
   onSuiteStart?: (suiteName: string, tags: string[]) => void;
   onTestResult?: (suiteName: string, result: TestResult) => void;
 }
@@ -121,7 +127,7 @@ export function runSetup(
   });
 }
 
-export function filterSuites(suites: Suite[], opts: RunOptions): Suite[] {
+export function filterSuites<T extends AnyTest>(suites: Suite<T>[], opts: Pick<RunOptions, 'tags' | 'suiteName'>): Suite<T>[] {
   let result = suites;
 
   if (opts.suiteName) {
@@ -140,21 +146,25 @@ export function filterSuites(suites: Suite[], opts: RunOptions): Suite[] {
 /**
  * Returns warning messages for any {{variable}} references that are not defined
  * in env or produced by a capture in a preceding test. Skipped tests are ignored.
- * Run this before `run()` to surface problems early without making any HTTP calls.
+ * Run this before `run()` to surface problems early without making any requests.
+ * For an MCP test file, pass its root `mcp` object so the endpoint URL and headers are checked too;
+ * those are resolved from env only, never from captures.
  */
-export function warnUndefinedVars(suites: Suite[], env: Record<string, string>): string[] {
+export function warnUndefinedVars(suites: Suite<AnyTest>[], env: Record<string, string>, mcp?: McpConfig): string[] {
   const known = new Set(Object.keys(env));
   const warnings: string[] = [];
+
+  for (const ref of new Set(mcpConfigVarRefs(mcp))) {
+    if (!known.has(ref)) {
+      warnings.push(`  [warn] mcp: variable "{{${ref}}}" is not defined`);
+    }
+  }
 
   for (const suite of suites) {
     if (suite.skip) continue;
     for (const test of suite.tests) {
       if (test.skip) continue;
-      const refs = new Set([
-        ...extractVarRefs(test.url),
-        ...extractVarRefs(test.headers),
-        ...extractVarRefs(test.body),
-      ]);
+      const refs = new Set(requestVarRefs(test));
       for (const ref of refs) {
         if (!known.has(ref)) {
           warnings.push(`  [warn] test "${test.name}": variable "{{${ref}}}" is not defined`);
@@ -170,19 +180,12 @@ export function warnUndefinedVars(suites: Suite[], env: Record<string, string>):
   return warnings;
 }
 
-async function runTest(
+async function runHttpTest(
   test: Test,
   vars: Record<string, string>,
   globalTimeout?: number,
   insecureTls?: boolean,
-): Promise<{ result: TestResult; captures: Record<string, string> }> {
-  if (test.skip) {
-    return {
-      result: { name: test.name, passed: false, skipped: true, assertions: [], durationMs: 0 },
-      captures: {},
-    };
-  }
-
+): Promise<ExecutedTest> {
   const start = Date.now();
   const url = interpolate(test.url, vars);
   const headers = test.headers
@@ -234,10 +237,40 @@ async function runTest(
   return { result, captures };
 }
 
-export async function run(
-  suites: Suite[],
+/** Executor for HTTP test files: one request per test, nothing to set up or release. */
+export function createHttpExecutor(options: { timeout?: number; insecureTls?: boolean } = {}): TestExecutor<Test> {
+  return {
+    prepare: () => {},
+    execute: (test, vars) => runHttpTest(test, vars, options.timeout, options.insecureTls),
+    close: async () => {},
+  };
+}
+
+function skippedResult(test: AnyTest): TestResult {
+  return { name: test.name, passed: false, skipped: true, assertions: [], durationMs: 0 };
+}
+
+export async function run<T extends AnyTest = Test>(
+  suites: Suite<T>[],
   env: Record<string, string>,
-  opts: RunOptions = {},
+  opts: RunOptions<T> = {},
+): Promise<RunResult> {
+  // Without an explicit executor the suites are HTTP tests; the cast only reflects that default.
+  const executor = opts.executor
+    ?? (createHttpExecutor({ timeout: opts.timeout, insecureTls: opts.insecureTls }) as unknown as TestExecutor<T>);
+
+  try {
+    return await runWithExecutor(suites, env, opts, executor);
+  } finally {
+    await executor.close();
+  }
+}
+
+async function runWithExecutor<T extends AnyTest>(
+  suites: Suite<T>[],
+  env: Record<string, string>,
+  opts: RunOptions<T>,
+  executor: TestExecutor<T>,
 ): Promise<RunResult> {
   if (opts.testName) {
     const missing = findMissingVariablesForSelectedTests(
@@ -251,6 +284,15 @@ export async function run(
     }
   }
 
+  const selectTests = (suite: Suite<T>): T[] => (
+    opts.testName ? suite.tests.filter(test => test.name === opts.testName) : suite.tests
+  );
+  const hasExecutableTest = suites.some(suite => !suite.skip && selectTests(suite).some(test => !test.skip));
+  if (hasExecutableTest) {
+    // File-level configuration sees env, setup and manual variables, never captures.
+    await executor.prepare({ ...env, ...opts.variables });
+  }
+
   const start = Date.now();
   const suiteResults: SuiteResult[] = [];
   let captures: Record<string, string> = {};
@@ -258,9 +300,7 @@ export async function run(
   let matchedSelectedTest = !opts.testName;
 
   for (const suite of suites) {
-    const selectedTests = opts.testName
-      ? suite.tests.filter(test => test.name === opts.testName)
-      : suite.tests;
+    const selectedTests = selectTests(suite);
     const testResults: TestResult[] = [];
 
     opts.onSuiteStart?.(suite.name, suite.tags ?? []);
@@ -271,7 +311,7 @@ export async function run(
 
     if (suite.skip) {
       for (const test of selectedTests) {
-        const r: TestResult = { name: test.name, passed: false, skipped: true, assertions: [], durationMs: 0 };
+        const r = skippedResult(test);
         testResults.push(r);
         opts.onTestResult?.(suite.name, r);
       }
@@ -283,7 +323,9 @@ export async function run(
       if (bailed) break;
 
       const vars = { ...env, ...captures, ...opts.variables };
-      const { result, captures: newCaptures } = await runTest(test, vars, opts.timeout, opts.insecureTls);
+      const { result, captures: newCaptures } = test.skip
+        ? { result: skippedResult(test), captures: {} }
+        : await executor.execute(test, vars);
       testResults.push(result);
       if (!result.skipped) {
         captures = { ...captures, ...newCaptures };

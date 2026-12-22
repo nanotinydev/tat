@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { report, multiReport, liveFileHeader, liveTestResult } from '../src/reporter.js';
 import type { RunResult, MultiRunResult } from '../src/types.js';
+import { XMLParser, XMLValidator } from 'fast-xml-parser';
 
 const passResult: RunResult = {
   suites: [
@@ -415,5 +416,66 @@ describe('liveTestResult', () => {
     expect(output).toContain('actual: $status=500');
     expect(output).toContain('Response status:');
     expect(output).toContain('500');
+  });
+});
+
+describe('report - MCP results', () => {
+  // An MCP test can carry both an error (tool-error mismatch) and assertion results, and its
+  // opted-in body is the raw MCP result with no HTTP status or headers.
+  const mcpResult: RunResult = {
+    suites: [
+      {
+        name: 'MCP tools',
+        tags: [],
+        tests: [
+          {
+            name: 'Tool error',
+            passed: false,
+            assertions: [
+              { expr: 'isError == true', passed: true },
+              { expr: "content.text == 'nope'", passed: false, actual: [{ operand: 'content.text', value: 'boom <&> "x"' }] },
+            ],
+            durationMs: 12,
+            error: 'Tool returned an error result (isError: true).',
+            responseBody: { isError: true, content: [{ type: 'text', text: 'boom <&> "x"' }] },
+          },
+        ],
+      },
+    ],
+    total: 1,
+    passed: 0,
+    failed: 1,
+    skipped: 0,
+    durationMs: 15,
+  };
+
+  it('shows the error, the failed assertions and the result body in console output', () => {
+    const output = report(mcpResult, 'console');
+
+    expect(output).toContain('Tool returned an error result (isError: true).');
+    expect(output).toContain("content.text == 'nope'");
+    expect(output).not.toContain('isError == true');
+    expect(output).toContain('Response body:');
+    expect(output).not.toContain('Response status:');
+    expect(output).not.toContain('Response headers:');
+    expect(liveTestResult(mcpResult.suites[0].tests[0])).toContain("content.text == 'nope'");
+  });
+
+  it('keeps the JSON output parseable with the raw result as responseBody', () => {
+    const parsed = JSON.parse(report(mcpResult, 'json'));
+
+    expect(parsed.suites[0].tests[0].responseBody).toEqual(mcpResult.suites[0].tests[0].responseBody);
+    expect(parsed.suites[0].tests[0]).not.toHaveProperty('responseStatus');
+  });
+
+  it('writes the error and failed assertions into one well-formed JUnit failure', () => {
+    const output = report(mcpResult, 'junit');
+
+    expect(XMLValidator.validate(output)).toBe(true);
+    const xml = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '' }).parse(output);
+    const failure = xml.testsuites.testsuite.testcase.failure;
+    expect(failure.message).toContain('Tool returned an error result (isError: true).');
+    expect(failure.message).toContain("content.text == 'nope'");
+    expect(failure['#text']).toContain('boom <&>');
   });
 });

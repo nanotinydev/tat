@@ -1,0 +1,9 @@
+mcp:
+  url: http://127.0.0.1:1/mcp
+  header:
+    Authorization: x
+suites:
+  - name: S
+    tests:
+      - name: T
+        method: tools/list

@@ -1,0 +1,15 @@
+mcp:
+  url: "{{mcpUrl}}"
+  headers:
+    Authorization: "Bearer {{mcpToken}}"
+suites:
+  - name: MCP echo
+    tests:
+      - name: Echo
+        method: tools/call
+        params:
+          name: echo
+          arguments:
+            message: mixed
+        assert:
+          - "structuredContent.message == 'mixed'"

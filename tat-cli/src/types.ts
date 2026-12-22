@@ -1,4 +1,4 @@
-import type { RunResult } from '@tat/shared';
+import type { McpConfig, McpTatTest, RunResult } from '@tat/shared';
 
 export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE' | 'HEAD';
 
@@ -9,13 +9,22 @@ export type {
   RunResult,
 } from '@tat/shared';
 
-export interface Suite {
+export type { McpConfig };
+
+/** A test in an MCP test file: one `tools/list` or `tools/call` operation. */
+export type McpTest = McpTatTest;
+
+/** A test from either kind of file. A file never mixes the two. */
+export type AnyTest = Test | McpTest;
+
+export interface Suite<T extends AnyTest = Test> {
   name: string;
   tags?: string[];
-  tests: Test[];
+  tests: T[];
   skip?: boolean;
 }
 
+/** A test in an HTTP test file. */
 export interface Test {
   name: string;
   method: HttpMethod;

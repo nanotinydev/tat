@@ -49,6 +49,12 @@ function consoleReport(result: RunResult): string {
       } else if (test.error) {
         lines.push(`  ${chalk.red('✘')} ${test.name} ${duration}`);
         lines.push(`    ${chalk.red(test.error)}`);
+        // An MCP tool-error mismatch still evaluates assertions; show the ones that failed too.
+        for (const a of test.assertions) {
+          if (!a.passed) {
+            lines.push(`    ${chalk.red('✘')} ${chalk.dim(formatAssertionFailure(a))}`);
+          }
+        }
       } else if (test.passed) {
         lines.push(`  ${chalk.green('✔')} ${test.name} ${duration}`);
       } else {
@@ -120,19 +126,14 @@ function junitReport(result: RunResult): string {
             return `    <testcase name="${name}" time="${tTime}"/>`;
           }
 
-          const failureMsg = test.error
-            ? escapeXml(test.error)
-            : test.assertions
-                .filter(a => !a.passed)
-                .map(a => escapeXml(formatAssertionFailure(a)))
-                .join(', ');
+          // A request or MCP error comes first; failed assertions (if any ran) follow it.
+          const failures = [
+            ...(test.error ? [test.error] : []),
+            ...test.assertions.filter(a => !a.passed).map(formatAssertionFailure),
+          ].map(escapeXml);
 
-          const failureBody = test.error
-            ? escapeXml(test.error)
-            : test.assertions
-                .filter(a => !a.passed)
-                .map(a => escapeXml(formatAssertionFailure(a)))
-                .join('\n');
+          const failureMsg = failures.join(', ');
+          const failureBody = failures.join('\n');
 
           return `    <testcase name="${name}" time="${tTime}">\n      <failure message="${failureMsg}">${failureBody}</failure>\n    </testcase>`;
         })
@@ -188,6 +189,11 @@ export function liveTestResult(test: TestResult): string {
   } else if (test.error) {
     lines.push(`  ${chalk.red('✘')} ${test.name} ${duration}`);
     lines.push(`    ${chalk.red(test.error)}`);
+    for (const a of test.assertions) {
+      if (!a.passed) {
+        lines.push(`    ${chalk.red('✘')} ${chalk.dim(formatAssertionFailure(a))}`);
+      }
+    }
   } else if (test.passed) {
     lines.push(`  ${chalk.green('✔')} ${test.name} ${duration}`);
   } else {

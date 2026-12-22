@@ -921,3 +921,49 @@ describe('warnUndefinedVars', () => {
     expect(warnings).toHaveLength(0);
   });
 });
+
+describe('warnUndefinedVars — MCP test files', () => {
+  const mcpSuites = [{
+    name: 'S',
+    tests: [
+      { name: 'call', method: 'tools/call' as const, params: { name: '{{tool}}', arguments: { a: ['{{deep}}'] } }, assert: [], capture: { later: 'x' } },
+      { name: 'page', method: 'tools/list' as const, params: { cursor: '{{later}}' }, assert: [] },
+    ],
+  }];
+
+  it('checks params, and resolves the mcp url and headers from env only', () => {
+    const warnings = warnUndefinedVars(mcpSuites, { tool: 'echo' }, {
+      transport: 'streamable-http',
+      url: '{{mcpUrl}}',
+      headers: { Authorization: 'Bearer {{later}}' },
+    });
+
+    expect(warnings).toEqual([
+      '  [warn] mcp: variable "{{mcpUrl}}" is not defined',
+      '  [warn] mcp: variable "{{later}}" is not defined',
+      '  [warn] test "call": variable "{{deep}}" is not defined',
+    ]);
+  });
+});
+
+describe('run — executor lifecycle', () => {
+  const httpSuite: Suite[] = [{ name: 'S', tests: [{ name: 'T', method: 'GET', url: 'http://x.test', assert: [], skip: true }] }];
+
+  it('closes the executor without preparing it when nothing will run', async () => {
+    const executor = { prepare: vi.fn(), execute: vi.fn(), close: vi.fn(async () => {}) };
+
+    const result = await run(httpSuite, {}, { executor });
+
+    expect(result.skipped).toBe(1);
+    expect(executor.prepare).not.toHaveBeenCalled();
+    expect(executor.execute).not.toHaveBeenCalled();
+    expect(executor.close).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes the executor when no test matches', async () => {
+    const executor = { prepare: vi.fn(), execute: vi.fn(), close: vi.fn(async () => {}) };
+
+    await expect(run(httpSuite, {}, { executor, testName: 'missing' })).rejects.toBeInstanceOf(NoTestsMatchedError);
+    expect(executor.close).toHaveBeenCalledTimes(1);
+  });
+});

@@ -4,8 +4,8 @@ import { parseTestFile } from './fileParser';
 import { startRunFile, validateFile, TatNotFoundError, TatRunCancelledError } from './tatRunner';
 import { collectRunTargets, type RunTreeNode, type RunTargetSelection } from './runTargets';
 import type { RunResult, TestResult } from './types';
-import { findPromptVariables } from './promptVariables';
-import { formatFailedAssertion, formatTestResultResponseLines } from './resultFormatting';
+import { findPromptVariables, formatVariablePrompt, splitPromptValues, type PromptValues } from './promptVariables';
+import { formatFailedAssertion, formatFailureMessages, formatTestResultResponseLines } from './resultFormatting';
 
 interface RunTarget {
   fileUri: vscode.Uri;
@@ -151,7 +151,8 @@ export class TatTestController {
         const activeRun = startRunFile(target.fileUri.fsPath, workspaceFolders, {
           suiteName: target.suiteFilter,
           testName: target.testFilter,
-          variables: manualVariables,
+          variables: manualVariables.variables,
+          secretVariables: manualVariables.secretVariables,
           cliPath,
           timeout,
           insecureTls,
@@ -240,11 +241,7 @@ export class TatTestController {
 
   private async promptForMissingVariables(
     target: RunTarget,
-  ): Promise<Record<string, string> | undefined> {
-    if (!target.suiteFilter || !target.testFilter) {
-      return {};
-    }
-
+  ): Promise<PromptValues | undefined> {
     const missing = await findPromptVariables(
       target.fileUri.fsPath,
       target.suiteFilter,
@@ -252,17 +249,18 @@ export class TatTestController {
     );
 
     if (missing === null) {
-      return {};
+      return { variables: {}, secretVariables: {} };
     }
 
     const values: Record<string, string> = {};
 
     for (const entry of missing) {
-      const variableRef = `{{${entry.variable}}}`;
       const value = await vscode.window.showInputBox({
         title: 'Tiny API Test',
-        prompt: `Enter a value for ${variableRef}. It is normally captured by earlier test "${entry.sourceTestName}".`,
+        prompt: formatVariablePrompt(entry),
         placeHolder: entry.variable,
+        // MCP header values are usually credentials: do not show them while they are typed.
+        password: entry.mcpField === 'headers',
         ignoreFocusOut: true,
       });
 
@@ -273,7 +271,7 @@ export class TatTestController {
       values[entry.variable] = value;
     }
 
-    return values;
+    return splitPromptValues(missing, values);
   }
 
   private applyRunResult(
@@ -324,22 +322,14 @@ export class TatTestController {
       return;
     }
 
-    const messages: vscode.TestMessage[] = [];
-
-    if (testResult.error) {
-      messages.push(new vscode.TestMessage(testResult.error));
-    } else {
-      for (const assertion of testResult.assertions) {
-        if (!assertion.passed) {
-          const text = `Assertion failed: ${formatFailedAssertion(assertion)}`;
-          const message = new vscode.TestMessage(text);
-          if (item.uri && item.range) {
-            message.location = new vscode.Location(item.uri, item.range);
-          }
-          messages.push(message);
-        }
+    const messages = formatFailureMessages(testResult).map((text) => {
+      const message = new vscode.TestMessage(text);
+      // A request or MCP error has no single line to point at; a failed assertion does.
+      if (text !== testResult.error && item.uri && item.range) {
+        message.location = new vscode.Location(item.uri, item.range);
       }
-    }
+      return message;
+    });
 
     run.failed(
       item,

@@ -1,6 +1,6 @@
 # tat — Tiny API Test
 
-A JSON/YAML-driven API testing CLI. Write your tests in JSON or YAML, run them with `tat`.
+A JSON/YAML-driven API testing CLI. Write your tests in JSON or YAML, run them with `tat`. It tests HTTP APIs and, with the same assertions and captures, [MCP servers](#testing-mcp-servers).
 
 Assertions and captures are powered by [`@nanotiny/json-expression`](https://www.npmjs.com/package/@nanotiny/json-expression).
 
@@ -889,6 +889,149 @@ Use the `response` field on a test to include the response status, body, and/or 
 
 ---
 
+## Testing MCP Servers
+
+`tat` can also test a [Model Context Protocol](https://modelcontextprotocol.io) server: list its tools, call them, and assert on the results. There is no LLM involved. Each test performs exactly one MCP operation, so runs are repeatable in local development and CI.
+
+A test file is an **MCP test file** when it has a root `mcp` object. Every test in it talks to that MCP server. A file without `mcp` is an HTTP test file and works exactly as before. One file cannot mix the two, but one directory can hold both kinds and `tat run ./tests/` runs each in its own mode.
+
+```yaml
+# kinnuvo.tat.yml
+env:
+  mcpUrl: http://localhost:3000/mcp
+
+mcp:
+  transport: streamable-http        # optional; the only supported transport
+  url: "{{mcpUrl}}"
+  headers:
+    Authorization: "Bearer {{token}}"
+
+suites:
+  - name: Tools
+    tags: [smoke]
+    tests:
+      - name: Lists tools
+        method: tools/list
+        assert:
+          - "tools is not null"
+          - "tools.name == 'echo'"          # name of the first tool
+        capture:
+          cursor: nextCursor
+
+      - name: Next page
+        method: tools/list
+        params:
+          cursor: "{{cursor}}"
+
+      - name: Echo
+        method: tools/call
+        params:
+          name: echo
+          arguments:
+            message: "{{greeting}}"
+        assert:
+          - "structuredContent.message == 'hello'"
+          - "$duration < 2000"
+        capture:
+          echoed: structuredContent.message
+        response: true
+
+      - name: Rejects an empty message
+        method: tools/call
+        expectError: true
+        params:
+          name: echo
+          arguments: {}
+        assert:
+          - "content.text contains 'message'"
+```
+
+```bash
+tat run kinnuvo.tat.yml --variables token=$MCP_TOKEN --variables greeting=hello
+```
+
+### The `mcp` object
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `url` | Yes | The server's Streamable HTTP endpoint (`http://` or `https://`, without embedded credentials). |
+| `transport` | No | `streamable-http` (the default). stdio and the legacy HTTP+SSE transport are not supported. |
+| `headers` | No | Headers sent on every request to the server, for example `Authorization`. |
+
+`url` and `headers` support `{{variable}}` interpolation from `env`, `setup`, `--env-cmd` and `--variables`. They are resolved **once**, before the first test, and never from captures: a value captured during the run cannot change the credentials of a session that is already open. If one of their variables is undefined, the file is a configuration error (exit code `2`) and no connection is made.
+
+### MCP tests
+
+| Field | Required | Description |
+|-------|----------|-------------|
+| `name` | Yes | Test name. |
+| `method` | Yes | `tools/list` or `tools/call`. |
+| `params` | For `tools/call` | `tools/list`: optional `cursor`. `tools/call`: `name` (required, non-empty) and optional `arguments` (an object). Supports `{{variable}}` interpolation, including captures. |
+| `expectError` | No | `tools/call` only. See [Tool errors](#tool-errors). |
+| `assert`, `capture`, `skip`, `timeout` | No | Same meaning as in HTTP tests. |
+| `response` | No | `true` (or `{ body: true }`) includes the MCP result in the output. |
+
+HTTP fields (`url`, `headers`, `body`, HTTP methods, and the `status` / `headers` response selectors) are rejected in an MCP test, and MCP fields are rejected in an HTTP test. Unknown keys fail validation as usual; `x-` keys are allowed.
+
+`tools/list` fetches **one page** per test. To read the next page, capture `nextCursor` and pass it as `params.cursor` in a later test.
+
+### Assertions and captures
+
+The **raw MCP result** is the body. `$body` is the whole result, its fields are also available at the root, and `$duration` is the time the operation took in milliseconds. There is no `$status` and no `$headers`: an MCP result has neither.
+
+| Operation | Result fields you can assert on |
+|-----------|---------------------------------|
+| `tools/list` | `tools` (each with `name`, `description`, `inputSchema`, ...), `nextCursor` |
+| `tools/call` | `content` (for example `content.type`, `content.text`), `structuredContent`, `isError` |
+
+Assertions and captures use the same expression engine as HTTP tests. A path through an array resolves to the first match, so `tools.name` is the first tool's name and `content.text` is the first content block's text. To pick a specific array item, capture it with a filter and use it in a later test:
+
+```yaml
+capture:
+  echoDescription: "tools.description | name == 'echo'"
+  secondTool: "tools.name | $index == 1"
+```
+
+### Tool errors
+
+A tool reports its own failures with `isError: true` in an otherwise successful result.
+
+| Situation | Outcome |
+|-----------|---------|
+| Tool result with `isError: true` | **Fails**, even when the test has no assertions. |
+| Same, with `expectError: true` | The tool error is the expected outcome. Assertions still run and decide pass or fail. |
+| Normal result with `expectError: true` | **Fails**: an error was expected. |
+| Protocol error (for example an unknown tool), HTTP error, unreachable server, timeout, invalid response | **Always fails**, with or without `expectError`. |
+
+### One session per file
+
+- `tat` connects and initializes **once** per file run, the first time a test actually runs, reuses that session for every test, and closes it when the file finishes, fails, or stops on `--bail`.
+- If nothing will run (every selected test is skipped, or filters match nothing), `tat` does not connect at all. `tat validate` never connects.
+- If initialization fails, every remaining test in the file fails with that error. `tat` does not reconnect.
+- `tat` **never retries** an operation. A tool call may change server state, so a call that timed out or lost its connection is reported as failed and is not sent again.
+
+### Timeouts
+
+The precedence is the same as for HTTP tests: per-test `timeout`, then `--timeout`, then the file-level `timeout`. When none is set, MCP operations use a default of **30000 ms**. The file-level value (or `--timeout`) also bounds initialization.
+
+### Output and exit codes
+
+`--output console`, `json` and `junit` work as they do for HTTP tests, and the JSON shape is unchanged. The MCP result is included only when a test sets `response`, as `responseBody`; `responseStatus` and `responseHeaders` are never present for MCP tests.
+
+Exit codes are unchanged: `0` when everything passes, `1` when a test fails (assertion, tool error, protocol/transport error or timeout), `2` for configuration errors (invalid file, undefined `mcp` variables, an unusable `mcp.url`, missing variables for `--test`).
+
+### Security notes
+
+- Header values, the endpoint URL, session IDs and server error text are never printed in errors or reports. Keep tokens out of test files: pass them with `--variables-stdin`, an env file, `setup` or `--env-cmd`. `--variables token=...` also works, but other local processes can read a command line, so prefer `--variables-stdin` for secrets (`echo '{"token":"..."}' | tat run file.tat.yml --variables-stdin`).
+- A tool result is data. `tat` never executes or follows anything a tool returns. A result body appears in output only when the test asks for it with `response`; captured values are shown in output, so do not capture secrets.
+- `--insecure` turns off TLS certificate verification for the whole run, MCP connections included. The automatic exemption for `localhost` certificates applies to HTTP test files only.
+
+### Not supported
+
+stdio and legacy SSE transports, OAuth flows, resources, prompts, sampling, and mixing HTTP and MCP tests in one file.
+
+---
+
 ## CLI Reference
 
 ### `tat run <file>`
@@ -911,10 +1054,11 @@ tat run ./tests/          # runs all tat files in the directory
 | `--out <file>` | Write output to a file (useful with `json` or `junit`). |
 | `--bail` | Stop on the first test failure. |
 | `--env-cmd <command>` | Run a shell command before tests; its JSON stdout is merged into env. Overrides `setup` on conflict. |
-| `--timeout <ms>` | Set a global request timeout in milliseconds. Overrides the file-level `timeout`. Per-test `timeout` still takes priority. |
+| `--timeout <ms>` | Set a global request timeout in milliseconds. Overrides the file-level `timeout`. Per-test `timeout` still takes priority. MCP test files default to 30000 ms when no timeout is set. |
 | `--insecure` | Disable TLS certificate verification for HTTPS requests. Intended only for trusted non-local development endpoints with self-signed certificates. |
 | `--test <name>` | Run a single test by name. Requires `--suite`. |
 | `--variables <key=value>` | Supply a manual variable value for the run. Repeat the flag to provide multiple values. Manual values override env, setup, env-cmd, and captured values. |
+| `--variables-stdin` | Read manual variables from stdin as one JSON object of strings, for example `{"token":"..."}`. Use it for secrets: unlike `--variables`, the values never appear in the process arguments. A `--variables` entry with the same key wins. Stdin is read to its end before anything runs, so a `setup` or `--env-cmd` command cannot also read from it. Invalid input is a configuration error (exit code `2`) and is never echoed. |
 
 **Examples:**
 
@@ -957,8 +1101,8 @@ HTTPS requests to `localhost`, `*.localhost`, `127.0.0.1`, and `[::1]` automatic
 | Code | Meaning |
 |------|---------|
 | `0` | All tests passed |
-| `1` | One or more tests failed |
-| `2` | Configuration error (bad JSON/YAML, schema error, missing file) |
+| `1` | One or more tests failed (including MCP tool, protocol, transport and timeout failures) |
+| `2` | Configuration error (bad JSON/YAML, schema error, missing file, undefined MCP connection variables) |
 
 ### `tat validate <file>`
 
