@@ -584,6 +584,11 @@
         <h3>VS Code Test Runner</h3>
         <p>Run <code>tat</code> suites from Test Explorer, use CodeLens in the editor, and get prompted for capture-derived values when running a single test.</p>
       </div>
+      <div class="feature-card">
+        <div class="feature-icon">🔌</div>
+        <h3>MCP Servers <small>(coming in 2.0.0)</small></h3>
+        <p>List and call the tools of a Model Context Protocol server with the same assertions and captures. No LLM involved. <a href="#mcp">See how</a>.</p>
+      </div>
     </div>
   </div>
 </section>
@@ -1212,6 +1217,30 @@ console.log(JSON.stringify(<span class="syn-brace">{</span> <span class="syn-key
           <tr><td>CI, long-lived API key</td><td>Inject via environment variable or <code>--env-cmd</code></td></tr>
         </tbody>
       </table>
+    </div>
+
+    <!-- MCP -->
+    <div class="doc-section" id="mcp">
+      <h2>Testing MCP Servers</h2>
+      <p><strong>Coming in 2.0.0.</strong> The published 1.x CLI does not include this yet.</p>
+      <p>A file with a root <code>mcp</code> object tests a Model Context Protocol server. Its tests use <code>tools/list</code> or <code>tools/call</code> instead of an HTTP method and URL:</p>
+      <pre><code><span class="syn-key">mcp</span>:
+  <span class="syn-key">url</span>: <span class="syn-str">http://localhost:3000/mcp</span>
+  <span class="syn-key">headers</span>:
+    <span class="syn-key">Authorization</span>: <span class="syn-str">"Bearer {{token}}"</span>
+
+<span class="syn-key">suites</span>:
+  - <span class="syn-key">name</span>: <span class="syn-str">Tools</span>
+    <span class="syn-key">tests</span>:
+      - <span class="syn-key">name</span>: <span class="syn-str">Adds numbers</span>
+        <span class="syn-key">method</span>: <span class="syn-str">tools/call</span>
+        <span class="syn-key">params</span>:
+          <span class="syn-key">name</span>: <span class="syn-str">add</span>
+          <span class="syn-key">arguments</span>: { <span class="syn-key">a</span>: <span class="syn-num">2</span>, <span class="syn-key">b</span>: <span class="syn-num">3</span> }
+        <span class="syn-key">assert</span>:
+          - <span class="syn-str">"structuredContent.sum == 5"</span></code></pre>
+      <p>Assertions read the MCP result (<code>structuredContent</code>, <code>content</code>, <code>tools</code>, <code>isError</code>). <code>$status</code> and <code>$headers</code> exist only in HTTP tests. A tool error fails the test unless it sets <code>expectError: true</code>.</p>
+      <p>Only the Streamable HTTP transport is supported: no stdio, legacy SSE, OAuth flows, resources or prompts. Read the <a href="https://github.com/nanotinydev/tat/blob/main/tat-cli/README.md#testing-mcp-servers" target="_blank" rel="noopener">full reference</a> or try the <a href="https://github.com/nanotinydev/tat/tree/main/examples/mcp" target="_blank" rel="noopener">runnable examples</a>.</p>
     </div>
 
     <!-- CI Integration -->

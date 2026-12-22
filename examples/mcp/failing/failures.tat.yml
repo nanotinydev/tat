@@ -1,0 +1,40 @@
+# Every test here FAILS on purpose, to show how each kind of failure is reported (exit code 1).
+env:
+  baseUrl: http://127.0.0.1:3917
+
+mcp:
+  url: "{{baseUrl}}/mcp"
+  headers:
+    Authorization: "Bearer {{token}}"
+
+timeout: 5000
+
+suites:
+  - name: Failures
+    tests:
+      - name: Wrong expectation
+        method: tools/call
+        params:
+          name: add
+          arguments: { a: 2, b: 2 }
+        assert:
+          - "structuredContent.sum == 5"
+
+      - name: Tool error without expectError
+        method: tools/call
+        params:
+          name: get_order
+          arguments: { id: missing }
+
+      - name: Success although an error was expected
+        method: tools/call
+        expectError: true
+        params:
+          name: greet
+          arguments: { name: Ada }
+
+      - name: Unknown tool is a protocol error
+        method: tools/call
+        expectError: true # does not apply: only a tool result can be an expected error
+        params:
+          name: no_such_tool

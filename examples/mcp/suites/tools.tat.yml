@@ -1,0 +1,64 @@
+# MCP test file: the root `mcp` object makes every test talk to that MCP server.
+# `token` is deliberately not defined here. Supply it at run time (see README.md).
+env:
+  baseUrl: http://127.0.0.1:3917
+  person: Ada
+
+mcp:
+  transport: streamable-http
+  url: "{{baseUrl}}/mcp"
+  headers:
+    Authorization: "Bearer {{token}}"
+
+timeout: 5000
+
+suites:
+  - name: Discovery
+    tags: [smoke]
+    tests:
+      - name: First page of tools
+        method: tools/list
+        assert:
+          - "tools.name == 'greet'" # a path through an array gives the first item
+          - "nextCursor is not null"
+        capture:
+          cursor: nextCursor
+          addDescription: "tools.description | name == 'add'" # pick an item with a filter
+
+      - name: Second page of tools
+        method: tools/list
+        params:
+          cursor: "{{cursor}}"
+        assert:
+          - "tools.name == 'list_orders'"
+          - "nextCursor is null"
+
+  - name: Calls
+    tests:
+      - name: Greets a person
+        method: tools/call
+        params:
+          name: greet
+          arguments:
+            name: "{{person}}"
+        assert:
+          - "structuredContent.greeting startswith 'Hello, '"
+          - "$duration < 5000"
+        response: true # include the MCP result in the output
+
+      - name: Adds numbers
+        method: tools/call
+        params:
+          name: add
+          arguments: { a: 2, b: 3 }
+        assert:
+          - "structuredContent.sum == 5"
+
+      - name: Rejects a missing name
+        method: tools/call
+        expectError: true # a tool error is the expected outcome here
+        params:
+          name: greet
+          arguments: {}
+        assert:
+          - "content.text contains 'required'"

@@ -29,6 +29,10 @@ jobs:
       - name: Verify workspace
         run: npm run verify
 
+      # Installs the packed CLI in a clean workspace and runs the HTTP and MCP examples with it.
       - name: Smoke packaged CLI
-        if: matrix.os == 'ubuntu-latest'
         run: npm run smoke:packaged-cli
+
+      - name: Package VS Code extension
+        if: matrix.os == 'ubuntu-latest' && matrix.node == 24
+        run: npm --prefix vscode-extension run package
