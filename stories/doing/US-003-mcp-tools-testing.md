@@ -1,10 +1,10 @@
 # US-003 — Deliver declarative MCP tools testing
 
-- **Status:** Todo
+- **Status:** Doing
 - **Priority:** P0
 - **Area:** CLI / Shared schema / VS Code compatibility
 - **Dependencies:** US-002
-- **Started:** —
+- **Started:** 2026-12-22
 - **Completed:** —
 
 ## User story

@@ -2,52 +2,79 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://unpkg.com/@nanotiny/tiny-api-test/schema.json",
   "title": "tat test file",
-  "description": "Schema for tiny-api-test (tat) JSON test files",
+  "description": "Schema for tiny-api-test (tat) test files. A file with a root \"mcp\" object is an MCP test file; any other file is an HTTP test file.",
   "type": "object",
-  "required": ["suites"],
-  "additionalProperties": false,
-  "patternProperties": { "^x-": {} },
-  "properties": {
-    "$schema": {
-      "type": "string",
-      "description": "JSON Schema reference URL"
-    },
-    "env": {
-      "description": "Environment variables — inline object or path to a JSON file",
-      "oneOf": [
-        {
-          "type": "string",
-          "description": "Path to a JSON file containing environment variables"
-        },
-        {
-          "type": "object",
-          "description": "Inline environment variables",
-          "additionalProperties": { "type": "string" }
-        }
-      ]
-    },
-    "setup": {
-      "type": "string",
-      "description": "Shell command run before tests. Its JSON stdout is merged into env."
-    },
-    "timeout": {
-      "type": "integer",
-      "minimum": 1,
-      "maximum": 2147483647,
-      "description": "Default request timeout in milliseconds for all tests. Per-test timeout overrides this."
-    },
-    "suites": {
-      "type": "array",
-      "description": "List of test suites",
-      "items": { "$ref": "#/$defs/Suite" }
-    }
+  "if": {
+    "required": [
+      "mcp"
+    ]
+  },
+  "then": {
+    "$ref": "#/$defs/McpFile"
+  },
+  "else": {
+    "$ref": "#/$defs/HttpFile"
   },
   "$defs": {
+    "HttpFile": {
+      "type": "object",
+      "required": [
+        "suites"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      },
+      "properties": {
+        "$schema": {
+          "type": "string",
+          "description": "JSON Schema reference URL"
+        },
+        "env": {
+          "description": "Environment variables — inline object or path to a JSON file",
+          "oneOf": [
+            {
+              "type": "string",
+              "description": "Path to a JSON file containing environment variables"
+            },
+            {
+              "type": "object",
+              "description": "Inline environment variables",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "setup": {
+          "type": "string",
+          "description": "Shell command run before tests. Its JSON stdout is merged into env."
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Default request timeout in milliseconds for all tests. Per-test timeout overrides this."
+        },
+        "suites": {
+          "type": "array",
+          "description": "List of test suites",
+          "items": {
+            "$ref": "#/$defs/Suite"
+          }
+        }
+      }
+    },
     "Suite": {
       "type": "object",
-      "required": ["name", "tests"],
+      "required": [
+        "name",
+        "tests"
+      ],
       "additionalProperties": false,
-      "patternProperties": { "^x-": {} },
+      "patternProperties": {
+        "^x-": {}
+      },
       "properties": {
         "name": {
           "type": "string",
@@ -56,7 +83,9 @@
         "tags": {
           "type": "array",
           "description": "Tags used to filter suites via --tag",
-          "items": { "type": "string" }
+          "items": {
+            "type": "string"
+          }
         },
         "skip": {
           "type": "boolean",
@@ -65,15 +94,23 @@
         "tests": {
           "type": "array",
           "description": "List of tests in this suite",
-          "items": { "$ref": "#/$defs/Test" }
+          "items": {
+            "$ref": "#/$defs/Test"
+          }
         }
       }
     },
     "Test": {
       "type": "object",
-      "required": ["name", "method", "url"],
+      "required": [
+        "name",
+        "method",
+        "url"
+      ],
       "additionalProperties": false,
-      "patternProperties": { "^x-": {} },
+      "patternProperties": {
+        "^x-": {}
+      },
       "properties": {
         "name": {
           "type": "string",
@@ -81,7 +118,14 @@
         },
         "method": {
           "type": "string",
-          "enum": ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"],
+          "enum": [
+            "GET",
+            "POST",
+            "PUT",
+            "PATCH",
+            "DELETE",
+            "HEAD"
+          ],
           "description": "HTTP method"
         },
         "url": {
@@ -91,7 +135,9 @@
         "headers": {
           "type": "object",
           "description": "HTTP headers as key-value pairs. Supports {{variable}} interpolation.",
-          "additionalProperties": { "type": "string" }
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "body": {
           "description": "Request body. Objects are sent as JSON with Content-Type: application/json."
@@ -99,20 +145,26 @@
         "assert": {
           "type": "array",
           "description": "Assertion expressions evaluated against the response context ($status, $headers, $body, $duration, and body fields spread at root)",
-          "items": { "type": "string" },
+          "items": {
+            "type": "string"
+          },
           "default": []
         },
         "capture": {
           "type": "object",
           "description": "Extract values from the response to use in later tests via {{variable}} interpolation",
-          "additionalProperties": { "type": "string" }
+          "additionalProperties": {
+            "type": "string"
+          }
         },
         "response": {
           "description": "Include response body and/or headers in test output",
           "oneOf": [
             {
               "type": "boolean",
-              "enum": [true],
+              "enum": [
+                true
+              ],
               "description": "Include both response body and headers"
             },
             {
@@ -122,22 +174,30 @@
               "properties": {
                 "status": {
                   "type": "boolean",
-                  "enum": [true],
+                  "enum": [
+                    true
+                  ],
                   "description": "Include response status code in output"
                 },
                 "body": {
                   "type": "boolean",
-                  "enum": [true],
+                  "enum": [
+                    true
+                  ],
                   "description": "Include response body in output"
                 },
                 "headers": {
                   "type": "boolean",
-                  "enum": [true],
+                  "enum": [
+                    true
+                  ],
                   "description": "Include response headers in output"
                 },
                 "header": {
                   "type": "boolean",
-                  "enum": [true],
+                  "enum": [
+                    true
+                  ],
                   "description": "Include response headers in output (alias for headers)"
                 }
               }
@@ -153,6 +213,273 @@
           "minimum": 1,
           "maximum": 2147483647,
           "description": "Request timeout in milliseconds for this test. Overrides the file-level timeout and --timeout flag."
+        }
+      }
+    },
+    "McpFile": {
+      "type": "object",
+      "required": [
+        "mcp",
+        "suites"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      },
+      "properties": {
+        "$schema": {
+          "type": "string",
+          "description": "JSON Schema reference URL"
+        },
+        "env": {
+          "description": "Environment variables — inline object or path to a JSON file",
+          "oneOf": [
+            {
+              "type": "string",
+              "description": "Path to a JSON file containing environment variables"
+            },
+            {
+              "type": "object",
+              "description": "Inline environment variables",
+              "additionalProperties": {
+                "type": "string"
+              }
+            }
+          ]
+        },
+        "setup": {
+          "type": "string",
+          "description": "Shell command run before tests. Its JSON stdout is merged into env."
+        },
+        "mcp": {
+          "$ref": "#/$defs/McpConfig"
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Default timeout in milliseconds for MCP initialization and for each test. Per-test timeout overrides this. Defaults to 30000 when not set."
+        },
+        "suites": {
+          "type": "array",
+          "description": "List of test suites",
+          "items": {
+            "$ref": "#/$defs/McpSuite"
+          }
+        }
+      }
+    },
+    "McpConfig": {
+      "type": "object",
+      "description": "Makes this an MCP test file: every test talks to this MCP server instead of making HTTP requests",
+      "required": [
+        "url"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      },
+      "properties": {
+        "transport": {
+          "type": "string",
+          "enum": [
+            "streamable-http"
+          ],
+          "default": "streamable-http",
+          "description": "MCP transport. Only Streamable HTTP is supported."
+        },
+        "url": {
+          "type": "string",
+          "minLength": 1,
+          "description": "MCP endpoint URL. Supports {{variable}} interpolation from env, setup and --variables (not from captures)."
+        },
+        "headers": {
+          "type": "object",
+          "description": "Headers sent on every MCP request, for example Authorization. Supports {{variable}} interpolation from env, setup and --variables (not from captures).",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "McpSuite": {
+      "type": "object",
+      "required": [
+        "name",
+        "tests"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      },
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Suite name"
+        },
+        "tags": {
+          "type": "array",
+          "description": "Tags used to filter suites via --tag",
+          "items": {
+            "type": "string"
+          }
+        },
+        "skip": {
+          "type": "boolean",
+          "description": "Skip all tests in this suite"
+        },
+        "tests": {
+          "type": "array",
+          "description": "List of tests in this suite",
+          "items": {
+            "$ref": "#/$defs/McpTest"
+          }
+        }
+      }
+    },
+    "McpTest": {
+      "type": "object",
+      "required": [
+        "name",
+        "method"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      },
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Test name"
+        },
+        "method": {
+          "type": "string",
+          "enum": [
+            "tools/list",
+            "tools/call"
+          ],
+          "description": "MCP operation"
+        },
+        "params": {
+          "type": "object",
+          "description": "Operation parameters. Supports {{variable}} interpolation, including captures from earlier tests."
+        },
+        "expectError": {
+          "type": "boolean",
+          "description": "tools/call only. When true, a tool result with isError: true is the expected outcome (assertions still run) and a normal result fails the test."
+        },
+        "assert": {
+          "type": "array",
+          "description": "Assertion expressions evaluated against the MCP result ($body, $duration, and result fields spread at root). There is no $status or $headers.",
+          "items": {
+            "type": "string"
+          },
+          "default": []
+        },
+        "capture": {
+          "type": "object",
+          "description": "Extract values from the MCP result to use in later tests via {{variable}} interpolation",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "response": {
+          "description": "Include the MCP result in test output",
+          "oneOf": [
+            {
+              "type": "boolean",
+              "enum": [
+                true
+              ],
+              "description": "Include the MCP result"
+            },
+            {
+              "type": "object",
+              "description": "Include the MCP result",
+              "additionalProperties": false,
+              "properties": {
+                "body": {
+                  "type": "boolean",
+                  "enum": [
+                    true
+                  ],
+                  "description": "Include the MCP result in output"
+                }
+              }
+            }
+          ]
+        },
+        "skip": {
+          "type": "boolean",
+          "description": "Skip this test without failing the run"
+        },
+        "timeout": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 2147483647,
+          "description": "Timeout in milliseconds for this test. Overrides the file-level timeout and --timeout flag."
+        }
+      },
+      "if": {
+        "required": [
+          "method"
+        ],
+        "properties": {
+          "method": {
+            "const": "tools/call"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "params"
+        ],
+        "properties": {
+          "params": {
+            "$ref": "#/$defs/McpCallToolParams"
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "params": {
+            "$ref": "#/$defs/McpListToolsParams"
+          },
+          "expectError": false
+        }
+      }
+    },
+    "McpCallToolParams": {
+      "type": "object",
+      "required": [
+        "name"
+      ],
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      },
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Name of the tool to call"
+        },
+        "arguments": {
+          "type": "object",
+          "description": "Arguments passed to the tool"
+        }
+      }
+    },
+    "McpListToolsParams": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^x-": {}
+      },
+      "properties": {
+        "cursor": {
+          "type": "string",
+          "description": "Pagination cursor from a previous tools/list result's nextCursor. One page is fetched per test."
         }
       }
     }

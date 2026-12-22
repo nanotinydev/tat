@@ -4,7 +4,20 @@ import type { AssertionResult } from './types.js';
 
 export function buildContext(response: HttpResponse, durationMs?: number): Record<string, unknown> {
   const { status, headers, body } = response;
-  const special: Record<string, unknown> = { $status: status, $headers: headers, $body: body };
+  return buildResultContext(body, { $status: status, $headers: headers }, durationMs);
+}
+
+/**
+ * Builds the context assertions and captures are evaluated against: `$body`, `$duration`, any
+ * extra `$`-prefixed values the caller supplies, and the body's own fields spread at the root.
+ * HTTP responses add `$status` and `$headers`; an MCP result has neither, so it adds nothing.
+ */
+export function buildResultContext(
+  body: unknown,
+  extra: Record<string, unknown> = {},
+  durationMs?: number,
+): Record<string, unknown> {
+  const special: Record<string, unknown> = { ...extra, $body: body };
   if (durationMs !== undefined) special['$duration'] = durationMs;
 
   if (body !== null && typeof body === 'object' && !Array.isArray(body)) {

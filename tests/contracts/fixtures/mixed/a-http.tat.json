@@ -1,0 +1,10 @@
+{
+  "suites": [
+    {
+      "name": "HTTP users",
+      "tests": [
+        { "name": "Get user", "method": "GET", "url": "{{baseUrl}}/users/1", "assert": ["$status == 200", "name == 'Ada'"] }
+      ]
+    }
+  ]
+}

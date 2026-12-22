@@ -3,7 +3,7 @@ tags:
   - rule
   - rule/project/tat
 created: 2026-04-24
-updated: 2026-04-24
+updated: 2026-12-22
 scope: project/tat
 status: active
 ---
@@ -19,6 +19,13 @@ The supported file extensions and raw parsing behavior for `.tat.json`, `.tat.ym
 - `tat-cli/schema.json`
 - `vscode-extension/src/fileParser.ts`
 - `vscode-extension/src/promptVariables.ts`
+
+## HTTP and MCP file kinds
+
+- A file is an MCP test file exactly when it has a root `mcp` key; otherwise it is an HTTP test file. There are no mixed files, and existing HTTP files must keep validating and running without migration.
+- Each kind has its own strict schema. Fields and methods of the other kind are rejected; unknown keys are rejected on suites, tests, `mcp` and `params`; `x-` keys stay allowed; unknown top-level keys only warn.
+- `packages/tat-shared/src/testFileSchema.ts` (Zod) and `tat-cli/schema.json` must accept and reject the same files. `tat-cli/tests/schemaSync.test.ts` enforces this with property parity and by running both validators over `tests/contracts/fixtures/mcp`, `mcp-invalid` and `mixed`. Add a fixture there for every new rule.
+- The published schema `$id` and URL do not change when definitions are added.
 
 ## Enforcement
 

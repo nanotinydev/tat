@@ -2,11 +2,13 @@ import { readFile } from 'fs/promises';
 import * as path from 'path';
 import { parseEnvFileContent, parseTatFileContent } from '@tat/shared';
 
+/** A test from either kind of file: HTTP tests send url/headers/body, MCP tests send params. */
 interface PromptTest {
   name: string;
-  url: string;
+  url?: string;
   headers?: Record<string, string>;
   body?: unknown;
+  params?: unknown;
   capture?: Record<string, string>;
   skip?: boolean;
 }
@@ -20,12 +22,33 @@ interface PromptSuite {
 interface PromptTatFile {
   env?: string | Record<string, string>;
   setup?: string;
+  /** Present only in an MCP test file. */
+  mcp?: { url?: unknown; headers?: unknown };
   suites: PromptSuite[];
 }
 
+/**
+ * A variable the run needs a value for. Exactly one of the two origins is set:
+ * `sourceTestName` when an earlier test would normally capture it, or `mcpField` when the
+ * file's MCP connection uses it and env does not define it (captures can never supply those).
+ */
 export interface PromptVariable {
   variable: string;
-  sourceTestName: string;
+  sourceTestName?: string;
+  /** `headers` values are usually credentials, so the prompt masks what is typed. */
+  mcpField?: 'url' | 'headers';
+}
+
+function findMcpConfigVariables(tatFile: PromptTatFile, known: Set<string>): PromptVariable[] {
+  const mcp = tatFile.mcp;
+  if (mcp === null || typeof mcp !== 'object') return [];
+
+  const headerRefs = new Set(extractVarRefs(mcp.headers));
+  const refs = new Set([...extractVarRefs(mcp.url), ...headerRefs]);
+
+  return [...refs]
+    .filter((ref) => !known.has(ref))
+    .map((ref) => ({ variable: ref, mcpField: headerRefs.has(ref) ? 'headers' as const : 'url' as const }));
 }
 
 function parseTatFile(text: string, filePath: string): PromptTatFile {
@@ -91,22 +114,35 @@ export async function findPromptVariables(
   suiteName: string | undefined,
   testName: string | undefined,
 ): Promise<PromptVariable[] | null> {
-  if (!suiteName || !testName) {
-    return [];
+  const selectsOneTest = Boolean(suiteName && testName);
+
+  let tatFile: PromptTatFile;
+  let env: Record<string, string>;
+  try {
+    const raw = await readFile(filePath, 'utf-8');
+    tatFile = parseTatFile(raw, filePath);
+
+    if (tatFile.setup) {
+      return null;
+    }
+
+    env = await resolveEnv(tatFile.env, filePath);
+  } catch (error) {
+    // A file or suite run needs nothing from here that the CLI will not report better itself.
+    if (!selectsOneTest) return [];
+    throw error;
   }
 
-  const raw = await readFile(filePath, 'utf-8');
-  const tatFile = parseTatFile(raw, filePath);
-
-  if (tatFile.setup) {
-    return null;
-  }
-
-  const env = await resolveEnv(tatFile.env, filePath);
-  const suites = tatFile.suites.filter((suite) => suite.name === suiteName);
   const known = new Set(Object.keys(env));
+  // The MCP connection is needed by any run of an MCP test file, whatever is selected.
+  const missing: PromptVariable[] = findMcpConfigVariables(tatFile, known);
+
+  if (!selectsOneTest) {
+    return missing;
+  }
+
+  const suites = tatFile.suites.filter((suite) => suite.name === suiteName);
   const captureOrigins = new Map<string, string>();
-  const missing: PromptVariable[] = [];
 
   for (const suite of suites) {
     const suiteSkipped = suite.skip === true;
@@ -120,11 +156,13 @@ export async function findPromptVariables(
           ...extractVarRefs(test.url),
           ...extractVarRefs(test.headers),
           ...extractVarRefs(test.body),
+          ...extractVarRefs(test.params),
         ]);
 
         for (const ref of refs) {
           const sourceTestName = captureOrigins.get(ref);
-          if (!known.has(ref) && sourceTestName) {
+          const alreadyAsked = missing.some((entry) => entry.variable === ref);
+          if (!known.has(ref) && sourceTestName && !alreadyAsked) {
             missing.push({ variable: ref, sourceTestName });
           }
         }
@@ -139,4 +177,13 @@ export async function findPromptVariables(
   }
 
   return missing;
+}
+
+/** The question shown when asking for a variable's value. Never includes any stored value. */
+export function formatVariablePrompt(entry: PromptVariable): string {
+  const variableRef = `{{${entry.variable}}}`;
+  if (entry.mcpField) {
+    return `Enter a value for ${variableRef}. The MCP ${entry.mcpField === 'headers' ? 'headers use' : 'url uses'} it and env does not define it.`;
+  }
+  return `Enter a value for ${variableRef}. It is normally captured by earlier test "${entry.sourceTestName}".`;
 }

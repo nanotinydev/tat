@@ -1,0 +1,7 @@
+suites:
+  - name: S
+    tests:
+      - name: T
+        method: tools/call
+        params:
+          name: echo

@@ -1,0 +1,10 @@
+mcp:
+  url: http://127.0.0.1:1/mcp
+suites:
+  - name: S
+    tests:
+      - name: T
+        method: tools/call
+        params:
+          name: echo
+          arguments: [1, 2]

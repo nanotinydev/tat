@@ -4,17 +4,18 @@ import { dirname, resolve, relative, join } from 'path';
 import { realpathSync } from 'fs';
 import { fileURLToPath } from 'url';
 import { loadAndValidate, resolveEnv, runSetup, filterSuites, run, warnUndefinedVars, NoTestsMatchedError, MissingVariablesError } from './runner.js';
-import { isValidTimeout, MAX_TIMEOUT_MS } from '@tat/shared';
+import { isMcpTatFile, isValidTimeout, MAX_TIMEOUT_MS } from '@tat/shared';
+import { ConfigurationError, type TestExecutor } from './execution.js';
 import { isTatFile } from './fileFormat.js';
 import { report, multiReport, liveTestResult, liveSuiteHeader, liveSummary, liveFileHeader, multiLiveSummary } from './reporter.js';
 import type { OutputFormat } from './reporter.js';
-import type { RunResult, FileRunResult, FileRunError, MultiRunResult } from './types.js';
+import type { AnyTest, RunResult, FileRunResult, FileRunError, MultiRunResult, Suite } from './types.js';
 
 const program = new Command();
 
 program
   .name('tat')
-  .description('Tiny API Test — JSON/YAML-driven API testing CLI')
+  .description('Tiny API Test — JSON/YAML-driven API and MCP server testing CLI')
   .version(__CLI_VERSION__);
 
 export interface RunCommandOptions {
@@ -170,21 +171,31 @@ export async function runSingleFile(
       throw new FileConfigError(e);
     }
 
+    const mcp = isMcpTatFile(tatFile) ? tatFile.mcp : undefined;
     const tags = opts.tag ? opts.tag.split(',').map(t => t.trim()) : undefined;
-    const suites = filterSuites(tatFile.suites, { tags, suiteName: opts.suite });
+    const suites = filterSuites(tatFile.suites as Suite<AnyTest>[], { tags, suiteName: opts.suite });
 
     // Return null if no suites match (caller decides if this is an error)
     if (suites.length === 0) return null;
 
     // 4. Warn about undefined variables
-    const warnings = warnUndefinedVars(suites, { ...env, ...manualVariables });
+    const warnings = warnUndefinedVars(suites, { ...env, ...manualVariables }, mcp);
     for (const w of warnings) console.warn(w);
 
     // 5. Resolve effective global timeout
     const globalTimeout = opts.timeout ?? tatFile.timeout;
 
+    // 6. An MCP test file runs its tests through one MCP session instead of HTTP requests.
+    //    The MCP code (and the SDK behind it) is only loaded for such files.
+    let executor: TestExecutor<AnyTest> | undefined;
+    if (mcp) {
+      const { createMcpExecutor } = await import('./mcp/testExecutor.js');
+      executor = createMcpExecutor(mcp, { timeoutMs: globalTimeout }) as unknown as TestExecutor<AnyTest>;
+    }
+
     try {
-      return await run(suites, env, {
+      return await run<AnyTest>(suites, env, {
+        executor,
         tags,
         suiteName: opts.suite,
         testName: opts.test,
@@ -196,7 +207,7 @@ export async function runSingleFile(
         onTestResult: callbacks?.onTestResult,
       });
     } catch (e) {
-      if (e instanceof MissingVariablesError) throw new FileConfigError(e);
+      if (e instanceof MissingVariablesError || e instanceof ConfigurationError) throw new FileConfigError(e);
       throw e;
     }
   });
@@ -362,7 +373,7 @@ export async function validateCommand(file: string): Promise<void> {
     // Single-file mode (existing behavior)
     const { tatFile, absPath } = await loadAndValidate(file);
     const env = await resolveEnv(tatFile.env, absPath);
-    const warnings = warnUndefinedVars(tatFile.suites, env);
+    const warnings = warnUndefinedVars(tatFile.suites as Suite<AnyTest>[], env, isMcpTatFile(tatFile) ? tatFile.mcp : undefined);
 
     if (warnings.length > 0) {
       console.log(`${file}: valid (${warnings.length} warning${warnings.length !== 1 ? 's' : ''})`);
@@ -397,7 +408,7 @@ async function validateDirectory(dirPath: string): Promise<void> {
     try {
       const { tatFile, absPath } = await loadAndValidate(file);
       const env = await resolveEnv(tatFile.env, absPath);
-      const warnings = warnUndefinedVars(tatFile.suites, env);
+      const warnings = warnUndefinedVars(tatFile.suites as Suite<AnyTest>[], env, isMcpTatFile(tatFile) ? tatFile.mcp : undefined);
 
       if (warnings.length > 0) {
         console.log(`${relFile}: valid (${warnings.length} warning${warnings.length !== 1 ? 's' : ''})`);
@@ -416,7 +427,7 @@ async function validateDirectory(dirPath: string): Promise<void> {
 
 program
   .command('run <file>')
-  .description('Run API tests from a JSON test file or directory')
+  .description('Run API or MCP tests from a JSON/YAML test file or directory')
   .option('--tag <tags>', 'filter suites by tag, comma-separated (OR logic)')
   .option('--suite <name>', 'run a single suite by name')
   .option('--test <name>', 'run a single test by name (requires --suite)')
@@ -424,7 +435,7 @@ program
   .option('--out <file>', 'write output to a file (useful for json/junit)')
   .option('--bail', 'stop on first test failure')
   .option('--env-cmd <command>', 'run a command before tests; its JSON stdout is merged into env')
-  .option('--timeout <ms>', 'request timeout in milliseconds (overrides file-level timeout)', (v) => Number(v))
+  .option('--timeout <ms>', 'request timeout in milliseconds (overrides file-level timeout); MCP files default to 30000', (v) => Number(v))
   .option('--insecure', 'disable TLS certificate verification for HTTPS requests')
   .option('--variables <key=value>', 'supply a manual variable value for the run; repeatable', (value, acc: string[] = []) => [...acc, value], [])
   .action(runCommand);

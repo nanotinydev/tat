@@ -1,0 +1,9 @@
+mcp:
+  url: "{{undefinedMcpUrl}}"
+  headers:
+    Authorization: "Bearer {{mcpToken}}"
+suites:
+  - name: Cannot be configured
+    tests:
+      - name: List
+        method: tools/list

@@ -1,6 +1,6 @@
 # Tiny API Test — VS Code Extension
 
-Run and explore [`tat`](https://www.npmjs.com/package/@nanotiny/tiny-api-test) API test files in VS Code.
+Run and explore [`tat`](https://www.npmjs.com/package/@nanotiny/tiny-api-test) API and MCP server test files in VS Code.
 
 ## Features
 
@@ -10,6 +10,7 @@ Run and explore [`tat`](https://www.npmjs.com/package/@nanotiny/tiny-api-test) A
 - **YAML support** — Full support for `.tat.yml` and `.tat.yaml` test files with CodeLens and Test Explorer; use `tat: Validate File` to validate YAML files.
 - **Validate command** — `tat: Validate File` from the Command Palette checks JSON or YAML test files without running any HTTP requests.
 - **Output channel** — Full `tat` output appears in the *Tiny API Test* output channel, and Test Results show failed assertion actuals plus opted-in response status, headers, and body.
+- **MCP test files** — Files with a root `mcp` object (tests using `tools/list` and `tools/call`) are discovered, validated and run like HTTP test files. The extension has no MCP engine of its own: it runs them through the `tat` CLI. See [Testing MCP Servers](https://www.npmjs.com/package/@nanotiny/tiny-api-test#testing-mcp-servers).
 - **Single-test variable prompt** — When a `Run Test` action depends on a value normally captured by an earlier test, the extension prompts for that variable and forwards it to `tat` via `--variables` when the file does not rely on a `setup` command.
 
 ## Requirements
@@ -95,4 +96,14 @@ The extension discovers files matching `**/*.tat.{json,yml,yaml}`. Name your tes
 - If the selected test depends on a value normally captured by an earlier test, the extension prompts for it before launching `tat` and forwards it via `--variables` when the file does not use `setup`.
 - For files that use `setup`, the extension skips prompting to avoid running `setup` during variable collection. `setup` only covers runtime environment resolution; it does not recreate values captured by earlier tests. When an isolated test requires captured values, run the full suite or pass them manually with `--variables`.
 - The output channel shows the raw `--output json` payload from `tat`, useful for debugging.
+
+### MCP test files
+
+- MCP test files need a `tat` CLI version that supports them. An older CLI reports the file as invalid.
+- Before any run of an MCP test file (file, suite or single test), the extension asks for each `{{variable}}` used in `mcp.url` or `mcp.headers` that the file's `env` does not define, and forwards the values via `--variables`. Values for `mcp.headers` are masked while you type. Values you enter are shown as `***` in the logged command line. As with captured values, nothing is asked when the file uses `setup`.
+- For a single test, values normally captured by earlier tests are also asked for when the test's `params` use them.
+- The extension never reads or displays values stored in env files while prompting.
+- Test Results show the MCP result under *Response Body* when the test sets `response`. There is no response status or headers for MCP tests. A test that fails with both an error (for example a tool error) and failed assertions shows both.
+- `tat: Validate File` does not contact the MCP server.
+- Editor IntelliSense for `.tat.json` uses the published JSON Schema pinned by the extension. Until an extension release pins a schema version that includes MCP, the editor may underline the `mcp` object in `.tat.json` files even though the file is valid; Test Explorer and `tat: Validate File` use the CLI's own validation and are correct. YAML files are not affected.
 

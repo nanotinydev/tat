@@ -1,0 +1,59 @@
+{
+  "mcp": {
+    "transport": "streamable-http",
+    "url": "{{mcpUrl}}",
+    "headers": {
+      "Authorization": "Bearer {{mcpToken}}"
+    }
+  },
+  "suites": [
+    {
+      "name": "MCP tools",
+      "tags": ["smoke"],
+      "tests": [
+        {
+          "name": "List first page",
+          "method": "tools/list",
+          "assert": [
+            "$body.tools is not null",
+            "tools.name == 'echo'",
+            "nextCursor is not null",
+            "$duration < 5000"
+          ],
+          "capture": {
+            "cursor": "nextCursor"
+          }
+        },
+        {
+          "name": "List second page",
+          "method": "tools/list",
+          "params": {
+            "cursor": "{{cursor}}"
+          },
+          "assert": [
+            "tools.name == 'fail'",
+            "nextCursor is null"
+          ]
+        },
+        {
+          "name": "Echo",
+          "method": "tools/call",
+          "params": {
+            "name": "echo",
+            "arguments": {
+              "message": "{{greeting}}"
+            }
+          },
+          "assert": [
+            "$body.structuredContent.message == 'hello'",
+            "content.type == 'text'"
+          ],
+          "capture": {
+            "echoed": "structuredContent.message"
+          },
+          "response": true
+        }
+      ]
+    }
+  ]
+}

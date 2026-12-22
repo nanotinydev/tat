@@ -1,0 +1,50 @@
+env:
+  greeting: from-env
+mcp:
+  url: "{{mcpUrl}}"
+  headers:
+    Authorization: "Bearer {{mcpToken}}"
+timeout: 5000
+suites:
+  - name: Capture flow
+    tags: [flow]
+    tests:
+      - name: Echo a variable
+        method: tools/call
+        params:
+          name: echo
+          arguments:
+            message: "{{greeting}}"
+        assert:
+          - "structuredContent.message is not null"
+        capture:
+          echoed: structuredContent.message
+      - name: Echo the captured value
+        method: tools/call
+        params:
+          name: echo
+          arguments:
+            message: "again-{{echoed}}"
+        assert:
+          - "structuredContent.message startswith 'again-'"
+        response:
+          body: true
+      - name: Skipped call
+        method: tools/call
+        skip: true
+        params:
+          name: increment
+      - name: Expected tool error
+        method: tools/call
+        expectError: true
+        params:
+          name: fail
+        assert:
+          - "isError == true"
+  - name: Skipped suite
+    skip: true
+    tests:
+      - name: Never runs
+        method: tools/call
+        params:
+          name: increment
