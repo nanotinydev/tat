@@ -75,8 +75,19 @@ function jsonReport(result: RunResult): string {
   return JSON.stringify(result, null, 2);
 }
 
+// ANSI escape sequences (colors, cursor moves) as emitted by coloured CLI/setup output.
+const ANSI_ESCAPE_SEQUENCE = /\u001B\[[0-?]*[ -/]*[@-~]/g;
+
+// Anything outside the XML 1.0 Char production (control characters, lone surrogates,
+// U+FFFE/U+FFFF). A single one makes the whole JUnit file unparseable.
+const XML_INVALID_CHAR = /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+
+export function sanitizeXmlText(s: string): string {
+  return s.replace(ANSI_ESCAPE_SEQUENCE, '').replace(XML_INVALID_CHAR, '');
+}
+
 function escapeXml(s: string): string {
-  return s
+  return sanitizeXmlText(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

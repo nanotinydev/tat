@@ -1,0 +1,15 @@
+{
+  "setup": "node print-token.mjs",
+  "suites": [
+    {
+      "name": "Never runs",
+      "tests": [
+        {
+          "name": "Setup output is not JSON, so this file is reported as an error",
+          "method": "GET",
+          "url": "http://127.0.0.1:1/never-called"
+        }
+      ]
+    }
+  ]
+}

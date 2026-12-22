@@ -25,12 +25,12 @@ export interface ParsedFile {
   schemaError?: string;
 }
 
-type TatFile = {
-  suites?: Array<{
-    name: string;
-    tests?: Array<{ name: string }>;
-  }>;
-};
+/** An entry is only navigable when it is an object with a string `name`; anything else is left to the schema error. */
+function namedEntry(value: unknown): (Record<string, unknown> & { name: string }) | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const entry = value as Record<string, unknown>;
+  return typeof entry.name === 'string' ? (entry as Record<string, unknown> & { name: string }) : undefined;
+}
 
 /**
  * Parse a .tat.json / .tat.yml / .tat.yaml file and return suite/test names
@@ -39,14 +39,17 @@ type TatFile = {
  * mapping for suites and tests.
  */
 export function parseTestFile(text: string, fileName = '.tat.json'): ParsedFile {
-  const data = parseTatFileContent(fileName, text) as TatFile;
+  const data = parseTatFileContent(fileName, text);
 
   const lines = text.split('\n');
 
   const validation = validateTatFile(data);
   const schemaError = validation.success ? undefined : validation.error;
 
-  if (!Array.isArray(data?.suites)) return { suites: [], fileRange: lineRange(lines, 0), schemaError };
+  // The raw structure is not validated yet (schemaError may be set), so navigation below only
+  // follows well-shaped entries; malformed ones are skipped instead of throwing and hiding schemaError.
+  const rawSuites = data !== null && typeof data === 'object' ? (data as { suites?: unknown }).suites : undefined;
+  if (!Array.isArray(rawSuites)) return { suites: [], fileRange: lineRange(lines, 0), schemaError };
 
   // Find the line that contains the "suites" key for the file-level CodeLens anchor
   const suitesKeyLine = lines.findIndex(l => /"suites"\s*:/.test(l) || /^\s*suites\s*:/.test(l));
@@ -56,13 +59,20 @@ export function parseTestFile(text: string, fileName = '.tat.json'): ParsedFile 
   const suites: ParsedSuite[] = [];
   let cursor = 0;
 
-  for (const suite of data.suites) {
+  for (const rawSuite of rawSuites) {
+    const suite = namedEntry(rawSuite);
+    if (!suite) continue;
+
     const suiteLine = findNameLine(lines, suite.name, cursor, yaml);
     const suiteRange = lineRange(lines, suiteLine);
     const tests: ParsedTest[] = [];
     let testCursor = suiteLine + 1;
 
-    for (const test of suite.tests ?? []) {
+    const rawTests = Array.isArray(suite.tests) ? suite.tests : [];
+    for (const rawTest of rawTests) {
+      const test = namedEntry(rawTest);
+      if (!test) continue;
+
       const testLine = findNameLine(lines, test.name, testCursor, yaml);
       tests.push({ name: test.name, range: lineRange(lines, testLine) });
       testCursor = testLine + 1;

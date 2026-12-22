@@ -204,6 +204,24 @@ describe('CLI and VS Code extension contract harness', () => {
     expect(runResult.stdout.trim()).toBe('');
   });
 
+  it('keeps setup output (and the secrets in it) out of directory-run reports', async () => {
+    const fixtureDir = path.join(fixturesDir, 'leaky-setup');
+
+    for (const format of ['json', 'junit', 'console']) {
+      const result = await runTat(['run', fixtureDir, '--output', format]);
+
+      expect(result.status).toBe(2);
+      expect(result.stdout + result.stderr).toContain('setup command output is not valid JSON');
+      expect(result.stdout).not.toContain('tat-contract-secret-token');
+      expect(result.stderr).not.toContain('tat-contract-secret-token');
+      expect(result.stdout).not.toContain('\u001b');
+    }
+
+    const json = JSON.parse((await runTat(['run', fixtureDir, '--output', 'json'])).stdout);
+    expect(json.errors).toHaveLength(1);
+    expect(json.errors[0].file).toBe('leaky-setup.tat.json');
+  });
+
   it('rejects invalid --timeout and --output values with exit code 2', async () => {
     const fixture = path.join(fixturesDir, 'contract-pass.tat.json');
 

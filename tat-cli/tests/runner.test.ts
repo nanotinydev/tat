@@ -545,6 +545,17 @@ describe('runSetup', () => {
       runSetup(`node -e "console.log('not json')"`, process.cwd()),
     ).rejects.toThrow('not valid JSON');
   });
+
+  it('does not include the raw setup output (which may hold secrets) in the error', async () => {
+    const script = "console.log('debug banner'); console.log(JSON.stringify({ token: 'leaky-secret-123' }))";
+    const error = await runSetup(`node -e "${script}"`, process.cwd()).catch((e: unknown) => e as Error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toContain('not valid JSON');
+    expect(error.message).toContain('2 lines');
+    expect(error.message).not.toContain('leaky-secret-123');
+    expect(error.message).not.toContain('debug banner');
+  });
 });
 
 describe('run — capture chaining', () => {

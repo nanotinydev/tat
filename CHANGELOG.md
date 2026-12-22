@@ -10,6 +10,8 @@
 - The request timeout now also covers reading the response body, and a failed body read is reported as a test error instead of aborting the run
 - Directory runs keep going when one file has a configuration problem (invalid file, env, setup, or missing variables), list it in console, JSON (`errors`) and JUnit (`<error>` testcase) output, and exit 2 at the end. Unexpected internal errors still stop the run
 - A malformed `--variables` entry is reported once, before any file runs
+- When a `setup` or `--env-cmd` command prints output that is not valid JSON, the error no longer repeats that output (it often contains tokens); it gives the size instead and tells you to send other messages to stderr
+- JUnit output strips ANSI colour codes and characters XML 1.0 does not allow, so one coloured error message can no longer make the whole report unreadable
 - Directory discovery skips `node_modules` and `.git`
 - `{{constructor}}` and other inherited object property names no longer resolve to built-in values during interpolation
 

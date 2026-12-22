@@ -110,7 +110,14 @@ export function runSetup(
       try {
         resolve(JSON.parse(trimmed) as Record<string, string>);
       } catch {
-        reject(new Error(`setup command output is not valid JSON:\n${trimmed}`));
+        // Never echo the raw output: it often contains tokens, and this message can end up
+        // in JSON/JUnit report files (directory runs) as well as CI logs.
+        const lineCount = trimmed.split(/\r?\n/).length;
+        reject(new Error(
+          `setup command output is not valid JSON (${trimmed.length} characters on ${lineCount} line${lineCount !== 1 ? 's' : ''}). ` +
+          'The output is not shown because it may contain secrets. ' +
+          'Print only a JSON object to stdout and send any other messages to stderr.',
+        ));
       }
     });
 
