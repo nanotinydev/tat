@@ -75,8 +75,19 @@ function jsonReport(result: RunResult): string {
   return JSON.stringify(result, null, 2);
 }
 
+// ANSI escape sequences (colors, cursor moves) as emitted by coloured CLI/setup output.
+const ANSI_ESCAPE_SEQUENCE = /\u001B\[[0-?]*[ -/]*[@-~]/g;
+
+// Anything outside the XML 1.0 Char production (control characters, lone surrogates,
+// U+FFFE/U+FFFF). A single one makes the whole JUnit file unparseable.
+const XML_INVALID_CHAR = /[^\u0009\u000A\u000D\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu;
+
+export function sanitizeXmlText(s: string): string {
+  return s.replace(ANSI_ESCAPE_SEQUENCE, '').replace(XML_INVALID_CHAR, '');
+}
+
 function escapeXml(s: string): string {
-  return s
+  return sanitizeXmlText(s)
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
@@ -215,9 +226,11 @@ function multiSummaryLine(result: MultiRunResult): string {
   const parts = [`${result.passed} passed`];
   if (result.failed > 0) parts.push(`${result.failed} failed`);
   if (result.skipped > 0) parts.push(`${result.skipped} skipped`);
+  const errorCount = result.errors?.length ?? 0;
+  if (errorCount > 0) parts.push(`${errorCount} file error${errorCount !== 1 ? 's' : ''}`);
   const fileCount = `${result.files.length} file${result.files.length !== 1 ? 's' : ''}`;
   const str = `Results: ${parts.join(', ')} (${fileCount})`;
-  return result.failed === 0 ? chalk.green(str) : chalk.red(str);
+  return result.failed === 0 && errorCount === 0 ? chalk.green(str) : chalk.red(str);
 }
 
 function multiConsoleReport(result: MultiRunResult): string {
@@ -254,6 +267,12 @@ function multiConsoleReport(result: MultiRunResult): string {
         appendResponseLines(test, lines);
       }
     }
+  }
+
+  for (const fileError of result.errors ?? []) {
+    lines.push(`\n${chalk.cyan.bold(fileError.file)}`);
+    lines.push(chalk.dim('─'.repeat(fileError.file.length)));
+    lines.push(`  ${chalk.red('✘')} ${chalk.red(fileError.error)}`);
   }
 
   lines.push('');
@@ -314,10 +333,19 @@ function multiJunitReport(result: MultiRunResult): string {
 
         return `  <testsuite name="${escapeXml(suiteName)}" tests="${sTotal}" failures="${sFailures}" skipped="${sSkipped}" time="${sTime}">\n${testsXml}\n  </testsuite>`;
       }),
-    )
-    .join('\n');
+    );
 
-  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites tests="${total}" failures="${failures}" skipped="${skipped}" time="${time}">\n${suiteXml}\n</testsuites>`;
+  // Files that could not be run appear as an errored testcase so CI dashboards surface them.
+  const errors = result.errors ?? [];
+  const errorXml = errors.map(({ file, error }) => {
+    const name = escapeXml(file);
+    const message = escapeXml(error);
+    return `  <testsuite name="${name}" tests="1" failures="0" errors="1" skipped="0" time="0.000">\n    <testcase name="${name}" time="0.000">\n      <error message="${message}">${message}</error>\n    </testcase>\n  </testsuite>`;
+  });
+
+  const errorsAttr = errors.length > 0 ? ` errors="${errors.length}"` : '';
+  const allSuites = [...suiteXml, ...errorXml].join('\n');
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<testsuites tests="${total + errors.length}" failures="${failures}"${errorsAttr} skipped="${skipped}" time="${time}">\n${allSuites}\n</testsuites>`;
 }
 
 export function liveFileHeader(file: string): string {

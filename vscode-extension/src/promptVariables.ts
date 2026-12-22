@@ -1,6 +1,6 @@
 import { readFile } from 'fs/promises';
 import * as path from 'path';
-import { parseTatFileContent } from '@tat/shared';
+import { parseEnvFileContent, parseTatFileContent } from '@tat/shared';
 
 interface PromptTest {
   name: string;
@@ -58,12 +58,7 @@ async function resolveEnv(
     throw new Error(`Cannot read env file: ${envPath}`);
   }
 
-  try {
-    return JSON.parse(raw) as Record<string, string>;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    throw new Error(`Invalid JSON in env file ${envPath}: ${message}`);
-  }
+  return parseEnvFileContent(envPath, raw);
 }
 
 function extractVarRefs(value: unknown): string[] {

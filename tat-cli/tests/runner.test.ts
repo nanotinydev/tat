@@ -264,6 +264,61 @@ describe('loadAndValidate', () => {
     });
   });
 
+  it('rejects unknown keys so typos like "asserts" are not silently ignored', async () => {
+    const content = JSON.stringify({
+      suites: [{ name: 'S', tests: [{ name: 'T', method: 'GET', url: 'https://x.com', asserts: ['$status == 200'] }] }],
+    });
+    await withTempFile(content, async (path) => {
+      await expect(loadAndValidate(path)).rejects.toThrow(/Schema validation failed[\s\S]*asserts/);
+    });
+  });
+
+  it('rejects unknown suite keys', async () => {
+    await withTempFile(JSON.stringify({ suites: [{ name: 'S', tag: ['x'], tests: [] }] }), async (path) => {
+      await expect(loadAndValidate(path)).rejects.toThrow(/Schema validation failed[\s\S]*tag/);
+    });
+  });
+
+  it('warns about (but accepts) unknown top-level keys such as YAML anchor holders', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      await withTempFile(JSON.stringify({ suites: [], common: { a: 1 } }), async (path) => {
+        await expect(loadAndValidate(path)).resolves.toBeDefined();
+      });
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining('unknown top-level key "common"'));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('accepts x- extension keys at every level without warnings', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const content = JSON.stringify({
+      'x-defaults': { a: 1 },
+      suites: [{ name: 'S', 'x-note': 'n', tests: [{ name: 'T', method: 'GET', url: 'https://x.com', 'x-owner': 'me' }] }],
+    });
+    try {
+      await withTempFile(content, async (path) => {
+        await expect(loadAndValidate(path)).resolves.toBeDefined();
+      });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it('rejects file and test timeouts larger than the Node timer maximum', async () => {
+    await withTempFile(JSON.stringify({ suites: [], timeout: 3_000_000_000 }), async (path) => {
+      await expect(loadAndValidate(path)).rejects.toThrow('Schema validation failed');
+    });
+    const content = JSON.stringify({
+      suites: [{ name: 'S', tests: [{ name: 'T', method: 'GET', url: 'https://x.com', timeout: 2_147_483_648 }] }],
+    });
+    await withTempFile(content, async (path) => {
+      await expect(loadAndValidate(path)).rejects.toThrow('Schema validation failed');
+    });
+  });
+
   it('throws on invalid HTTP method', async () => {
     const content = JSON.stringify({
       suites: [{ name: 'S', tests: [{ name: 'T', method: 'INVALID', url: 'https://x.com' }] }],
@@ -465,6 +520,15 @@ describe('resolveEnv', () => {
   it('throws on missing env file', async () => {
     await expect(resolveEnv('./nonexistent-env.json', '/some/test.json')).rejects.toThrow('Cannot read env file');
   });
+
+  it('does not echo env file contents when the file is not JSON', async () => {
+    await withTempFile('TOKEN=TESTSECRET\n', async (envPath) => {
+      const error = await resolveEnv(envPath, envPath).catch((e: unknown) => e as Error);
+
+      expect(error.message).toMatch(/^Invalid JSON in env file .+: unexpected token$/);
+      expect(error.message).not.toContain('TESTSECRET');
+    });
+  });
 });
 
 describe('runSetup', () => {
@@ -489,6 +553,17 @@ describe('runSetup', () => {
     await expect(
       runSetup(`node -e "console.log('not json')"`, process.cwd()),
     ).rejects.toThrow('not valid JSON');
+  });
+
+  it('does not include the raw setup output (which may hold secrets) in the error', async () => {
+    const script = "console.log('debug banner'); console.log(JSON.stringify({ token: 'leaky-secret-123' }))";
+    const error = await runSetup(`node -e "${script}"`, process.cwd()).catch((e: unknown) => e as Error);
+
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toContain('not valid JSON');
+    expect(error.message).toContain('2 lines');
+    expect(error.message).not.toContain('leaky-secret-123');
+    expect(error.message).not.toContain('debug banner');
   });
 });
 

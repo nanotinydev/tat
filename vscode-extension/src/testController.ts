@@ -74,7 +74,7 @@ export class TatTestController {
 
     try {
       const doc = await vscode.workspace.openTextDocument(uri);
-      const { suites } = parseTestFile(doc.getText(), uri.fsPath);
+      const { suites, schemaError } = parseTestFile(doc.getText(), uri.fsPath);
 
       const suiteItems: vscode.TestItem[] = [];
 
@@ -94,7 +94,8 @@ export class TatTestController {
       }
 
       fileItem.children.replace(suiteItems);
-      fileItem.error = undefined;
+      // Surface the same schema errors the CLI would reject the file with, before the user runs it.
+      fileItem.error = schemaError;
     } catch (err) {
       fileItem.error = (err as Error).message;
       fileItem.children.replace([]);

@@ -1,4 +1,5 @@
 import { Agent, type Dispatcher } from 'undici';
+import { isValidTimeout, MAX_TIMEOUT_MS } from '@tat/shared';
 
 let insecureTlsAgent: Agent | undefined;
 
@@ -41,6 +42,11 @@ export async function makeRequest(
     }
   }
 
+  if (timeoutMs !== undefined && !isValidTimeout(timeoutMs)) {
+    // Node clamps out-of-range timer delays to 1ms, which would abort every request immediately.
+    throw new TatRequestError(`Invalid timeout ${timeoutMs}ms: expected an integer between 1 and ${MAX_TIMEOUT_MS}`);
+  }
+
   let controller: AbortController | undefined;
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
 
@@ -52,6 +58,7 @@ export async function makeRequest(
   const dispatcher = createDispatcher(url, options);
 
   let response: Response;
+  let text: string;
   try {
     response = await fetch(url, {
       method,
@@ -60,8 +67,11 @@ export async function makeRequest(
       signal: controller?.signal,
       ...(dispatcher ? { dispatcher } : {}),
     });
+    // Read the body inside the same try so the timeout also covers a stalled body
+    // and body-stream failures are reported as request errors, not crashes.
+    text = await response.text();
   } catch (e) {
-    if (e instanceof Error && e.name === 'AbortError') {
+    if (controller?.signal.aborted || (e instanceof Error && e.name === 'AbortError')) {
       throw new TatRequestError(`Request timed out after ${timeoutMs}ms`);
     }
     throw new TatRequestError(`Network error: ${(e as Error).message}`);
@@ -74,7 +84,6 @@ export async function makeRequest(
     responseHeaders[key] = value;
   });
 
-  const text = await response.text();
   let parsedBody: unknown;
   try {
     parsedBody = JSON.parse(text);

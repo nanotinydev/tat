@@ -6,6 +6,7 @@
   "type": "object",
   "required": ["suites"],
   "additionalProperties": false,
+  "patternProperties": { "^x-": {} },
   "properties": {
     "$schema": {
       "type": "string",
@@ -32,6 +33,7 @@
     "timeout": {
       "type": "integer",
       "minimum": 1,
+      "maximum": 2147483647,
       "description": "Default request timeout in milliseconds for all tests. Per-test timeout overrides this."
     },
     "suites": {
@@ -45,6 +47,7 @@
       "type": "object",
       "required": ["name", "tests"],
       "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
       "properties": {
         "name": {
           "type": "string",
@@ -70,6 +73,7 @@
       "type": "object",
       "required": ["name", "method", "url"],
       "additionalProperties": false,
+      "patternProperties": { "^x-": {} },
       "properties": {
         "name": {
           "type": "string",
@@ -147,6 +151,7 @@
         "timeout": {
           "type": "integer",
           "minimum": 1,
+          "maximum": 2147483647,
           "description": "Request timeout in milliseconds for this test. Overrides the file-level timeout and --timeout flag."
         }
       }

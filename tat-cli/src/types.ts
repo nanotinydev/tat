@@ -38,8 +38,16 @@ export interface FileRunResult {
   result: RunResult;
 }
 
+/** A file in a directory run that could not be run (invalid file, env, setup, or missing variables). */
+export interface FileRunError {
+  file: string;
+  error: string;
+}
+
 export interface MultiRunResult {
   files: FileRunResult[];
+  /** Present only when at least one file could not be run. */
+  errors?: FileRunError[];
   total: number;
   passed: number;
   failed: number;

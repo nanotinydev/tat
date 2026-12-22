@@ -169,6 +169,23 @@ suites:
 | `timeout` | `number` | No | Default request timeout in milliseconds for all tests. Per-test `timeout` overrides this. |
 | `suites` | `Suite[]` | Yes | List of test suites |
 
+Unknown keys on a suite or test (for example a misspelled `asserts`) fail validation. Unknown top-level keys are allowed with a warning, so you can keep YAML anchors in a helper key. Keys starting with `x-` are allowed anywhere a suite, test or top-level key is, with no warning:
+
+```yaml
+x-auth: &auth
+  Authorization: "Bearer {{token}}"
+
+suites:
+  - name: Users
+    tests:
+      - name: Get me
+        method: GET
+        url: "{{baseUrl}}/me"
+        headers: *auth
+        assert:
+          - $status == 200
+```
+
 ---
 
 ### Suite

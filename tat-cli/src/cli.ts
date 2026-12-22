@@ -3,11 +3,12 @@ import { writeFile, stat, readdir } from 'fs/promises';
 import { dirname, resolve, relative, join } from 'path';
 import { realpathSync } from 'fs';
 import { fileURLToPath } from 'url';
-import { loadAndValidate, resolveEnv, runSetup, filterSuites, run, warnUndefinedVars, NoTestsMatchedError } from './runner.js';
+import { loadAndValidate, resolveEnv, runSetup, filterSuites, run, warnUndefinedVars, NoTestsMatchedError, MissingVariablesError } from './runner.js';
+import { isValidTimeout, MAX_TIMEOUT_MS } from '@tat/shared';
 import { isTatFile } from './fileFormat.js';
 import { report, multiReport, liveTestResult, liveSuiteHeader, liveSummary, liveFileHeader, multiLiveSummary } from './reporter.js';
 import type { OutputFormat } from './reporter.js';
-import type { RunResult, FileRunResult, MultiRunResult } from './types.js';
+import type { RunResult, FileRunResult, FileRunError, MultiRunResult } from './types.js';
 
 const program = new Command();
 
@@ -30,17 +31,60 @@ export interface RunCommandOptions {
 }
 
 /**
- * Recursively discover all *.tat.json / *.tat.yml / *.tat.yaml files in a directory.
- * Returns paths sorted alphabetically relative to the given directory.
+ * A problem with one test file's configuration (unreadable/invalid file, env, setup, missing
+ * variables). Directory runs report these per file and continue; anything else is unexpected
+ * and still aborts the run.
+ */
+export class FileConfigError extends Error {
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = 'FileConfigError';
+  }
+}
+
+const IGNORED_DIRECTORIES = new Set(['node_modules', '.git']);
+
+/**
+ * Recursively discover all *.tat.json / *.tat.yml / *.tat.yaml files in a directory,
+ * skipping node_modules and .git. Returns absolute paths sorted alphabetically.
  */
 export async function discoverTestFiles(dirPath: string): Promise<string[]> {
   const absDir = resolve(dirPath);
-  const entries = await readdir(absDir, { recursive: true });
-  const tatFiles = entries
-    .filter(entry => typeof entry === 'string' && isTatFile(entry))
-    .map(entry => join(absDir, entry as string))
-    .sort();
-  return tatFiles;
+  const tatFiles: string[] = [];
+
+  async function walk(dir: string): Promise<void> {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = join(dir, entry.name);
+      if (entry.isDirectory()) {
+        if (!IGNORED_DIRECTORIES.has(entry.name)) await walk(fullPath);
+      } else if (isTatFile(entry.name)) {
+        tatFiles.push(fullPath);
+      }
+    }
+  }
+
+  await walk(absDir);
+  return tatFiles.sort();
+}
+
+const OUTPUT_FORMATS: readonly OutputFormat[] = ['console', 'json', 'junit'];
+
+function validateRunOptions(opts: RunCommandOptions): void {
+  if (opts.test && !opts.suite) {
+    throw new Error('--test requires --suite');
+  }
+
+  if (!OUTPUT_FORMATS.includes(opts.output as OutputFormat)) {
+    throw new Error(`Invalid --output "${opts.output}". Expected one of: ${OUTPUT_FORMATS.join(', ')}.`);
+  }
+
+  if (opts.timeout !== undefined && !isValidTimeout(opts.timeout)) {
+    throw new Error(`Invalid --timeout. Expected an integer number of milliseconds between 1 and ${MAX_TIMEOUT_MS}.`);
+  }
+
+  // Malformed --variables apply to every file, so fail once up front rather than per file.
+  parseManualVariables(opts.variables);
 }
 
 async function isDirectory(path: string): Promise<boolean> {
@@ -97,25 +141,33 @@ export async function runSingleFile(
   },
 ): Promise<RunResult | null> {
   return withTlsVerificationSetting(opts.insecure, async () => {
-    const { tatFile, absPath } = await loadAndValidate(file);
-    const cwd = dirname(absPath);
     const manualVariables = parseManualVariables(opts.variables);
+    let tatFile: Awaited<ReturnType<typeof loadAndValidate>>['tatFile'];
+    let env: Record<string, string>;
 
-    // 1. Resolve static env
-    let env = await resolveEnv(tatFile.env, absPath);
+    try {
+      const loaded = await loadAndValidate(file);
+      tatFile = loaded.tatFile;
+      const cwd = dirname(loaded.absPath);
 
-    // 2. Run setup command from JSON file
-    if (tatFile.setup) {
-      console.error(`Running setup: ${tatFile.setup}`);
-      const setupEnv = await runSetup(tatFile.setup, cwd);
-      env = { ...env, ...setupEnv };
-    }
+      // 1. Resolve static env
+      env = await resolveEnv(tatFile.env, loaded.absPath);
 
-    // 3. Run --env-cmd flag
-    if (opts.envCmd) {
-      console.error(`Running env-cmd: ${opts.envCmd}`);
-      const cmdEnv = await runSetup(opts.envCmd, cwd);
-      env = { ...env, ...cmdEnv };
+      // 2. Run setup command from JSON file
+      if (tatFile.setup) {
+        console.error(`Running setup: ${tatFile.setup}`);
+        const setupEnv = await runSetup(tatFile.setup, cwd);
+        env = { ...env, ...setupEnv };
+      }
+
+      // 3. Run --env-cmd flag
+      if (opts.envCmd) {
+        console.error(`Running env-cmd: ${opts.envCmd}`);
+        const cmdEnv = await runSetup(opts.envCmd, cwd);
+        env = { ...env, ...cmdEnv };
+      }
+    } catch (e) {
+      throw new FileConfigError(e);
     }
 
     const tags = opts.tag ? opts.tag.split(',').map(t => t.trim()) : undefined;
@@ -131,19 +183,22 @@ export async function runSingleFile(
     // 5. Resolve effective global timeout
     const globalTimeout = opts.timeout ?? tatFile.timeout;
 
-    const result = await run(suites, env, {
-      tags,
-      suiteName: opts.suite,
-      testName: opts.test,
-      variables: manualVariables,
-      bail: opts.bail,
-      timeout: globalTimeout,
-      insecureTls: opts.insecure,
-      onSuiteStart: callbacks?.onSuiteStart,
-      onTestResult: callbacks?.onTestResult,
-    });
-
-    return result;
+    try {
+      return await run(suites, env, {
+        tags,
+        suiteName: opts.suite,
+        testName: opts.test,
+        variables: manualVariables,
+        bail: opts.bail,
+        timeout: globalTimeout,
+        insecureTls: opts.insecure,
+        onSuiteStart: callbacks?.onSuiteStart,
+        onTestResult: callbacks?.onTestResult,
+      });
+    } catch (e) {
+      if (e instanceof MissingVariablesError) throw new FileConfigError(e);
+      throw e;
+    }
   });
 }
 
@@ -161,6 +216,7 @@ async function runDirectory(dirPath: string, opts: RunCommandOptions): Promise<v
   const fileResults: FileRunResult[] = [];
   const start = Date.now();
   let bailed = false;
+  const fileErrors: FileRunError[] = [];
 
   for (const file of files) {
     if (bailed) break;
@@ -172,7 +228,7 @@ async function runDirectory(dirPath: string, opts: RunCommandOptions): Promise<v
     }
 
     try {
-      const result = await runSingleFile(file, { ...opts, bail: opts.bail }, {
+      const result = await runSingleFile(file, opts, {
         onSuiteStart: isLive
           ? (name, tags) => process.stdout.write(liveSuiteHeader(name, tags))
           : undefined,
@@ -192,11 +248,16 @@ async function runDirectory(dirPath: string, opts: RunCommandOptions): Promise<v
       if (e instanceof NoTestsMatchedError) {
         continue; // no matching tests in this file, skip
       }
-      throw e;
+      if (!(e instanceof FileConfigError)) throw e; // unexpected: abort the run
+
+      // Report the broken file and keep running the rest; the run exits 2 at the end.
+      console.error(`${relFile}: ${e.message}`);
+      fileErrors.push({ file: relFile, error: e.message });
+      if (opts.bail) bailed = true;
     }
   }
 
-  if (fileResults.length === 0) {
+  if (fileResults.length === 0 && fileErrors.length === 0) {
     console.error('No suites matched the given filters across all files.');
     process.exit(2);
     return;
@@ -209,6 +270,7 @@ async function runDirectory(dirPath: string, opts: RunCommandOptions): Promise<v
     failed: fileResults.reduce((sum, f) => sum + f.result.failed, 0),
     skipped: fileResults.reduce((sum, f) => sum + f.result.skipped, 0),
     durationMs: Date.now() - start,
+    ...(fileErrors.length > 0 ? { errors: fileErrors } : {}),
   };
 
   if (isLive) {
@@ -227,14 +289,18 @@ async function runDirectory(dirPath: string, opts: RunCommandOptions): Promise<v
     }
   }
 
+  if (fileErrors.length > 0) {
+    console.error(`${fileErrors.length} file${fileErrors.length !== 1 ? 's' : ''} could not be run.`);
+    process.exit(2);
+    return;
+  }
+
   process.exit(multiResult.failed > 0 ? 1 : 0);
 }
 
 export async function runCommand(file: string, opts: RunCommandOptions): Promise<void> {
   try {
-    if (opts.test && !opts.suite) {
-      throw new Error('--test requires --suite');
-    }
+    validateRunOptions(opts);
 
     // Directory mode
     if (await isDirectory(file)) {
@@ -358,7 +424,7 @@ program
   .option('--out <file>', 'write output to a file (useful for json/junit)')
   .option('--bail', 'stop on first test failure')
   .option('--env-cmd <command>', 'run a command before tests; its JSON stdout is merged into env')
-  .option('--timeout <ms>', 'request timeout in milliseconds (overrides file-level timeout)', (v) => parseInt(v, 10))
+  .option('--timeout <ms>', 'request timeout in milliseconds (overrides file-level timeout)', (v) => Number(v))
   .option('--insecure', 'disable TLS certificate verification for HTTPS requests')
   .option('--variables <key=value>', 'supply a manual variable value for the run; repeatable', (value, acc: string[] = []) => [...acc, value], [])
   .action(runCommand);

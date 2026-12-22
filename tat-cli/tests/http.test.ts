@@ -87,6 +87,14 @@ describe('makeRequest', () => {
       .rejects.toThrow('Request timed out after 100ms');
   });
 
+  it.each([Number.NaN, 0, 1.5, 2_147_483_648])('rejects invalid timeout %s before sending the request', async (timeout) => {
+    const fetchMock = makeFetchMock(200, '{}');
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(makeRequest('GET', 'https://example.com', {}, undefined, timeout))
+      .rejects.toThrow(TatRequestError);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('sends custom headers to fetch', async () => {
     const fetchMock = makeFetchMock(200, '{}');
     vi.stubGlobal('fetch', fetchMock);
@@ -150,5 +158,32 @@ describe('makeRequest', () => {
     await makeRequest('GET', 'https://localhost:5001/two');
 
     expect(fetchMock.mock.calls[0][1].dispatcher).toBe(fetchMock.mock.calls[1][1].dispatcher);
+  });
+
+  it('applies the timeout while reading a stalled response body', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockImplementation(async (_url: string, init: RequestInit) => ({
+      status: 200,
+      headers: { forEach() {} },
+      text: () => new Promise<string>((_resolve, reject) => {
+        init.signal!.addEventListener('abort', () => {
+          reject(Object.assign(new Error('This operation was aborted'), { name: 'AbortError' }));
+        });
+      }),
+    })));
+
+    await expect(makeRequest('GET', 'https://example.com/slow', {}, undefined, 20))
+      .rejects.toThrow('Request timed out after 20ms');
+  });
+
+  it('wraps response body read failures in TatRequestError', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
+      status: 200,
+      headers: { forEach() {} },
+      text: async () => { throw new TypeError('terminated'); },
+    }));
+
+    const error = await makeRequest('GET', 'https://example.com/reset').catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(TatRequestError);
+    expect((error as Error).message).toBe('Network error: terminated');
   });
 });

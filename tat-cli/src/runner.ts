@@ -1,12 +1,12 @@
 import { readFile } from 'fs/promises';
 import { resolve, dirname } from 'path';
 import { spawn } from 'child_process';
-import { TatFileSchema } from './schema.js';
+import { validateTatFile, type TatFile } from './schema.js';
 import { interpolate, interpolateDeep } from './interpolate.js';
 import { makeRequest, TatRequestError } from './http.js';
 import { buildContext, runAssertions } from './asserter.js';
 import { runCaptures } from './capturer.js';
-import { parseFileContent } from './fileFormat.js';
+import { parseFileContent, parseEnvFileContent } from './fileFormat.js';
 import { extractVarRefs, findMissingVariablesForSelectedTests, formatMissingVariablesError, type MissingVariable } from './variables.js';
 import type { Suite, Test, TestResult, SuiteResult, RunResult } from './types.js';
 
@@ -42,7 +42,7 @@ export interface RunOptions {
   onTestResult?: (suiteName: string, result: TestResult) => void;
 }
 
-export async function loadAndValidate(filePath: string): Promise<{ tatFile: ReturnType<typeof TatFileSchema.parse>; absPath: string }> {
+export async function loadAndValidate(filePath: string): Promise<{ tatFile: TatFile; absPath: string }> {
   const absPath = resolve(filePath);
 
   let raw: string;
@@ -54,13 +54,12 @@ export async function loadAndValidate(filePath: string): Promise<{ tatFile: Retu
 
   const parsed = parseFileContent(absPath, raw);
 
-  const result = TatFileSchema.safeParse(parsed);
+  const result = validateTatFile(parsed);
   if (!result.success) {
-    const issues = result.error.issues
-      .map(i => `  ${i.path.join('.')}: ${i.message}`)
-      .join('\n');
-    throw new Error(`Schema validation failed:\n${issues}`);
+    throw new Error(result.error);
   }
+
+  for (const warning of result.warnings) console.warn(warning);
 
   return { tatFile: result.data, absPath };
 }
@@ -80,11 +79,7 @@ export async function resolveEnv(
     throw new Error(`Cannot read env file: ${envPath}`);
   }
 
-  try {
-    return JSON.parse(raw) as Record<string, string>;
-  } catch (e) {
-    throw new Error(`Invalid JSON in env file ${envPath}: ${(e as Error).message}`);
-  }
+  return parseEnvFileContent(envPath, raw);
 }
 
 export function runSetup(
@@ -111,7 +106,14 @@ export function runSetup(
       try {
         resolve(JSON.parse(trimmed) as Record<string, string>);
       } catch {
-        reject(new Error(`setup command output is not valid JSON:\n${trimmed}`));
+        // Never echo the raw output: it often contains tokens, and this message can end up
+        // in JSON/JUnit report files (directory runs) as well as CI logs.
+        const lineCount = trimmed.split(/\r?\n/).length;
+        reject(new Error(
+          `setup command output is not valid JSON (${trimmed.length} characters on ${lineCount} line${lineCount !== 1 ? 's' : ''}). ` +
+          'The output is not shown because it may contain secrets. ' +
+          'Print only a JSON object to stdout and send any other messages to stderr.',
+        ));
       }
     });
 

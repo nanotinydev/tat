@@ -156,7 +156,54 @@ describe('report - junit', () => {
     const output = report(result, 'junit');
     expect(output).toContain('Suite &lt;&amp;&gt;');
   });
+
+  it('strips ANSI colour codes and XML-invalid characters so the report stays parseable', () => {
+    const dirty = '\u001B[31mred\u001B[0m bell\u0007 nul\u0000 lone\uD800 nonchar\uFFFF';
+    const result: RunResult = {
+      suites: [{
+        name: `Suite ${dirty}`,
+        tags: [],
+        tests: [
+          { name: `Test ${dirty}`, passed: false, assertions: [], durationMs: 1, error: `Error ${dirty}` },
+          {
+            name: 'Assertion',
+            passed: false,
+            durationMs: 1,
+            assertions: [{ expr: `x == "${dirty}"`, passed: false, actual: [{ operand: 'x', value: dirty }] }],
+          },
+        ],
+      }],
+      total: 2,
+      passed: 0,
+      failed: 2,
+      skipped: 0,
+      durationMs: 2,
+    };
+
+    const output = report(result, 'junit');
+
+    expectOnlyXml10Chars(output);
+    expect(output).toContain('Test red bell nul lone nonchar');
+    expect(output).toContain('Error red bell nul lone nonchar');
+  });
 });
+
+/**
+ * Asserts every character is allowed by the XML 1.0 `Char` production — the rule XML parsers
+ * enforce when they reject a JUnit file containing control characters or lone surrogates.
+ */
+function expectOnlyXml10Chars(xml: string): void {
+  const invalid = [...xml].filter((ch) => {
+    const cp = ch.codePointAt(0)!;
+    return !(
+      cp === 0x9 || cp === 0xA || cp === 0xD
+      || (cp >= 0x20 && cp <= 0xD7FF)
+      || (cp >= 0xE000 && cp <= 0xFFFD)
+      || (cp >= 0x10000 && cp <= 0x10FFFF)
+    );
+  });
+  expect(invalid.map((ch) => `U+${ch.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0')}`)).toEqual([]);
+}
 
 describe('report — skipped tests', () => {
   const skippedResult: RunResult = {
@@ -301,6 +348,48 @@ describe('multiReport — junit', () => {
     const output = multiReport(multiResult, 'junit');
     expect(output).toContain('<failure');
     expect(output).toContain('$status == 204');
+  });
+});
+
+describe('multiReport — file errors', () => {
+  const withErrors: MultiRunResult = {
+    ...multiResult,
+    errors: [{ file: 'broken.tat.yml', error: 'Schema validation failed: <bad> & "key"' }],
+  };
+
+  it('lists errored files and counts them in the console summary', () => {
+    const output = multiReport(withErrors, 'console');
+    expect(output).toContain('broken.tat.yml');
+    expect(output).toContain('Schema validation failed');
+    expect(output).toContain('1 file error');
+  });
+
+  it('includes errors in JSON output', () => {
+    const parsed = JSON.parse(multiReport(withErrors, 'json'));
+    expect(parsed.errors).toEqual(withErrors.errors);
+  });
+
+  it('emits an escaped <error> testcase per errored file in JUnit output', () => {
+    const output = multiReport(withErrors, 'junit');
+    expect(output).toContain('errors="1"');
+    expect(output).toContain('<testsuite name="broken.tat.yml" tests="1" failures="0" errors="1"');
+    expect(output).toContain('<error message="Schema validation failed: &lt;bad&gt; &amp; &quot;key&quot;">');
+  });
+
+  it('keeps the JUnit report parseable when a file error contains ANSI/control characters', () => {
+    const output = multiReport({
+      ...multiResult,
+      errors: [{ file: 'colored\u0007.tat.yml', error: '\u001B[31msetup failed\u001B[0m\u0000' }],
+    }, 'junit');
+
+    expectOnlyXml10Chars(output);
+    expect(output).toContain('<error message="setup failed">setup failed</error>');
+    expect(output).toContain('<testsuite name="colored.tat.yml"');
+  });
+
+  it('omits the errors attribute and key when there are no file errors', () => {
+    expect(multiReport(multiResult, 'junit')).not.toContain('errors=');
+    expect(JSON.parse(multiReport(multiResult, 'json'))).not.toHaveProperty('errors');
   });
 });
 

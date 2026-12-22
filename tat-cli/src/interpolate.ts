@@ -1,6 +1,6 @@
 export function interpolate(template: string, vars: Record<string, string>): string {
   return template.replace(/\{\{(\w+)\}\}/g, (_, key: string) => {
-    return key in vars ? vars[key] : `{{${key}}}`;
+    return Object.hasOwn(vars, key) ? vars[key] : `{{${key}}}`;
   });
 }
 
