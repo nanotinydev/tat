@@ -60,9 +60,10 @@ The execution flow for `tat run <file>` is:
 7. **`tat-cli/src/http.ts`** — Thin `fetch` wrapper; auto-sets `Content-Type: application/json` for object bodies. Accepts optional `timeoutMs` and uses `AbortController` to enforce it. Throws `TatRequestError` on network failure or timeout.
 8. **`tat-cli/src/reporter.ts`** — Formats `RunResult` as console (colored, with live streaming callbacks), JSON, or JUnit XML. Handles `skipped` tests in all three formats.
 9. **`tat-cli/src/schema.ts`** — Zod schema for the test file format.
-10. **`packages/tat-shared/src/contracts.ts`** — Shared runtime-validated result schemas and types (`AssertionResult`, `TestResult`, `SuiteResult`, `RunResult`).
-11. **`tat-cli/src/types.ts`** — CLI-specific input types (`Suite`, `Test`, `HttpMethod`) plus re-exports of shared result contract types.
-12. **`tests/contracts/`** — Cross-package harness that runs the built CLI against JSON/YML/YAML fixtures and validates the output through the extension-side parser/formatter path.
+10. **`tat-cli/src/mcp/`** — Internal MCP client adapter (`McpClient`) for Streamable HTTP, built on the official `@modelcontextprotocol/client` SDK: connect/initialize, `tools/list`, `tools/call`, close, with deadlines, cancellation and safe categorised errors (`McpAdapterError`). Not wired into the runner, schema or CLI yet (that is US-003). See `docs/architecture/mcp-client-adapter.md` before changing it.
+11. **`packages/tat-shared/src/contracts.ts`** — Shared runtime-validated result schemas and types (`AssertionResult`, `TestResult`, `SuiteResult`, `RunResult`).
+12. **`tat-cli/src/types.ts`** — CLI-specific input types (`Suite`, `Test`, `HttpMethod`) plus re-exports of shared result contract types.
+13. **`tests/contracts/`** — Cross-package harness that runs the built CLI against JSON/YML/YAML fixtures and validates the output through the extension-side parser/formatter path.
 
 ### Assertion and capture expression syntax
 

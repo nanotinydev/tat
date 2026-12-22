@@ -1,10 +1,10 @@
 # US-002 — Establish the MCP client transport foundation
 
-- **Status:** Todo
+- **Status:** Doing
 - **Priority:** P0
 - **Area:** CLI / MCP / Security
 - **Dependencies:** US-001
-- **Started:** —
+- **Started:** 2026-12-22
 - **Completed:** —
 
 ## User story

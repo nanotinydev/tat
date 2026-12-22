@@ -2,7 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+import { createRequire } from 'node:module';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tatCliDir = path.join(rootDir, 'tat-cli');
@@ -69,6 +70,19 @@ try {
     throw new Error(`Packaged CLI reported version ${reportedVersion}, expected ${installedPkg.version}.`);
   }
 
+  // Every runtime dependency the package declares must be importable from the installed CLI's
+  // own location, so code that tsup leaves external (such as the MCP SDK) works after npm install.
+  const requireFromCli = createRequire(installedCli);
+  for (const dependency of Object.keys(installedPkg.dependencies ?? {})) {
+    let resolved;
+    try {
+      resolved = requireFromCli.resolve(dependency);
+    } catch (error) {
+      throw new Error(`Runtime dependency ${dependency} is not installed with the packaged CLI: ${error.message}`);
+    }
+    await import(pathToFileURL(resolved).href);
+  }
+
   const fixturePath = path.join(installDir, 'smoke.tat.json');
   writeFileSync(
     fixturePath,
@@ -101,7 +115,7 @@ try {
   }
 
   console.log(
-    `Packaged CLI smoke check passed: ${packedName} on Node ${process.version} (engines.node ${installedPkg.engines.node})`,
+    `Packaged CLI smoke check passed: ${packedName} on Node ${process.version} (engines.node ${installedPkg.engines.node}, ${Object.keys(installedPkg.dependencies ?? {}).length} runtime dependencies importable)`,
   );
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });
