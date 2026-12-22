@@ -40,7 +40,11 @@ const TimeoutSchema = z.number().int().positive().max(MAX_TIMEOUT_MS);
 
 const testShape = {
   name: z.string(),
-  method: z.enum(HTTP_METHODS),
+  // Custom message: Zod's default enum error quotes the received value, and validation errors
+  // can end up in report files, so no input text is echoed (see parseDiagnostics.ts).
+  method: z.enum(HTTP_METHODS, {
+    errorMap: () => ({ message: `Invalid method. Expected one of: ${HTTP_METHODS.join(', ')}` }),
+  }),
   url: z.string(),
   headers: z.record(z.string()).optional(),
   body: z.unknown().optional(),

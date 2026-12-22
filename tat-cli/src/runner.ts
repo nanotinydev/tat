@@ -6,7 +6,7 @@ import { interpolate, interpolateDeep } from './interpolate.js';
 import { makeRequest, TatRequestError } from './http.js';
 import { buildContext, runAssertions } from './asserter.js';
 import { runCaptures } from './capturer.js';
-import { parseFileContent } from './fileFormat.js';
+import { parseFileContent, parseEnvFileContent } from './fileFormat.js';
 import { extractVarRefs, findMissingVariablesForSelectedTests, formatMissingVariablesError, type MissingVariable } from './variables.js';
 import type { Suite, Test, TestResult, SuiteResult, RunResult } from './types.js';
 
@@ -79,11 +79,7 @@ export async function resolveEnv(
     throw new Error(`Cannot read env file: ${envPath}`);
   }
 
-  try {
-    return JSON.parse(raw) as Record<string, string>;
-  } catch (e) {
-    throw new Error(`Invalid JSON in env file ${envPath}: ${(e as Error).message}`);
-  }
+  return parseEnvFileContent(envPath, raw);
 }
 
 export function runSetup(

@@ -520,6 +520,15 @@ describe('resolveEnv', () => {
   it('throws on missing env file', async () => {
     await expect(resolveEnv('./nonexistent-env.json', '/some/test.json')).rejects.toThrow('Cannot read env file');
   });
+
+  it('does not echo env file contents when the file is not JSON', async () => {
+    await withTempFile('TOKEN=TESTSECRET\n', async (envPath) => {
+      const error = await resolveEnv(envPath, envPath).catch((e: unknown) => e as Error);
+
+      expect(error.message).toMatch(/^Invalid JSON in env file .+: unexpected token$/);
+      expect(error.message).not.toContain('TESTSECRET');
+    });
+  });
 });
 
 describe('runSetup', () => {

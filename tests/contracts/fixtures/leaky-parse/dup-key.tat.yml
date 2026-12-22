@@ -1,0 +1,3 @@
+# Contract fixture: duplicate key, so the YAML parser fails on a line holding a secret.
+env: {token: TAT_YAML_FILE_SECRET, token: foo}
+suites: []

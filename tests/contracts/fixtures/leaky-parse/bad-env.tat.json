@@ -1,0 +1,9 @@
+{
+  "env": "./not-json.env",
+  "suites": [
+    {
+      "name": "Never runs",
+      "tests": [{ "name": "Env file is not JSON", "method": "GET", "url": "http://127.0.0.1:1/never-called" }]
+    }
+  ]
+}

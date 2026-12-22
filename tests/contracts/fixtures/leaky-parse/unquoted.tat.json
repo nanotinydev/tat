@@ -1,0 +1,4 @@
+{
+  "env": { "apiKey": TAT_JSON_FILE_SECRET },
+  "suites": []
+}

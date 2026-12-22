@@ -11,6 +11,7 @@
 - Directory runs keep going when one file has a configuration problem (invalid file, env, setup, or missing variables), list it in console, JSON (`errors`) and JUnit (`<error>` testcase) output, and exit 2 at the end. Unexpected internal errors still stop the run
 - A malformed `--variables` entry is reported once, before any file runs
 - When a `setup` or `--env-cmd` command prints output that is not valid JSON, the error no longer repeats that output (it often contains tokens); it gives the size instead and tells you to send other messages to stderr
+- Errors for invalid JSON/YAML test files and invalid JSON env files no longer quote the file's contents; they give the kind of error and its line and column (for example `duplicate key at line 2, column 34`). An invalid `method` value is no longer repeated in schema errors either
 - JUnit output strips ANSI colour codes and characters XML 1.0 does not allow, so one coloured error message can no longer make the whole report unreadable
 - Directory discovery skips `node_modules` and `.git`
 - `{{constructor}}` and other inherited object property names no longer resolve to built-in values during interpolation

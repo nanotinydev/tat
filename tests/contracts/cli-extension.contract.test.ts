@@ -222,6 +222,27 @@ describe('CLI and VS Code extension contract harness', () => {
     expect(json.errors[0].file).toBe('leaky-setup.tat.json');
   });
 
+  it('keeps env-file and test-file contents out of parse errors in directory-run reports', async () => {
+    const fixtureDir = path.join(fixturesDir, 'leaky-parse');
+    const secrets = ['TAT_ENV_FILE_SECRET', 'TAT_YAML_FILE_SECRET', 'TAT_JSON_FILE_SECRET'];
+
+    for (const format of ['json', 'junit', 'console']) {
+      const result = await runTat(['run', fixtureDir, '--output', format]);
+
+      expect(result.status).toBe(2);
+      for (const secret of secrets) {
+        expect(result.stdout).not.toContain(secret);
+        expect(result.stderr).not.toContain(secret);
+      }
+    }
+
+    const json = JSON.parse((await runTat(['run', fixtureDir, '--output', 'json'])).stdout);
+    const errors = Object.fromEntries(json.errors.map((e: { file: string; error: string }) => [e.file, e.error]));
+    expect(errors['bad-env.tat.json']).toMatch(/^Invalid JSON in env file .*not-json\.env: unexpected token$/);
+    expect(errors['dup-key.tat.yml']).toMatch(/^Invalid YAML in .*dup-key\.tat\.yml: duplicate key at line 2, column \d+$/);
+    expect(errors['unquoted.tat.json']).toMatch(/^Invalid JSON in .*unquoted\.tat\.json: unexpected token$/);
+  });
+
   it('rejects invalid --timeout and --output values with exit code 2', async () => {
     const fixture = path.join(fixturesDir, 'contract-pass.tat.json');
 

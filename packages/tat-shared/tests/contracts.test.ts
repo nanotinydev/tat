@@ -90,17 +90,17 @@ describe('tat shared file format helpers', () => {
     );
   });
 
-  it('preserves non-Error JSON parser failures', () => {
+  it('does not echo non-Error JSON parser failures (they may quote input)', () => {
     vi.spyOn(JSON, 'parse').mockImplementationOnce(() => {
       throw 'bad json payload';
     });
 
     expect(() => parseTatFileContent('users.tat.json', '{')).toThrow(
-      'Invalid JSON in users.tat.json: bad json payload',
+      'Invalid JSON in users.tat.json: syntax error',
     );
   });
 
-  it('preserves non-Error YAML parser failures', async () => {
+  it('does not echo non-Error YAML parser failures (they may quote input)', async () => {
     vi.doMock('yaml', () => ({
       parse: () => {
         throw 'bad yaml payload';
@@ -110,7 +110,7 @@ describe('tat shared file format helpers', () => {
     const { parseTatFileContent: parseTatFileContentWithMockedYaml } = await import('../src/fileFormat.js');
 
     expect(() => parseTatFileContentWithMockedYaml('users.tat.yml', 'suites: [')).toThrow(
-      'Invalid YAML in users.tat.yml: bad yaml payload',
+      'Invalid YAML in users.tat.yml: syntax error',
     );
   });
 });
