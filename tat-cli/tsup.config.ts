@@ -6,6 +6,8 @@ const pkg = JSON.parse(readFileSync('./package.json', 'utf-8'));
 export default defineConfig({
   entry: ['src/cli.ts'],
   format: ['esm'],
+  // Keep in step with the minimum supported runtime in package.json "engines".
+  target: 'node22',
   clean: true,
   sourcemap: true,
   noExternal: ['@tat/shared'],

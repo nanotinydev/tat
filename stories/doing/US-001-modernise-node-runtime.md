@@ -1,10 +1,10 @@
 # US-001 — Modernise the Node.js runtime baseline
 
-- **Status:** Todo
+- **Status:** Doing
 - **Priority:** P0
 - **Area:** Engineering / Runtime / CI
 - **Dependencies:** None
-- **Started:** —
+- **Started:** 2026-12-22
 - **Completed:** —
 
 ## User story

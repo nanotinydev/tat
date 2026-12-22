@@ -1,6 +1,9 @@
 {
   "name": "tat-workspace",
   "private": true,
+  "engines": {
+    "node": ">=22"
+  },
   "workspaces": [
     "tat-cli",
     "vscode-extension",

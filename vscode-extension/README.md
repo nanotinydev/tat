@@ -14,6 +14,9 @@ Run and explore [`tat`](https://www.npmjs.com/package/@nanotiny/tiny-api-test) A
 
 ## Requirements
 
+- The `tat` CLI, installed in the workspace or globally (command below).
+- Node.js 22 or later for that CLI. The extension itself runs inside VS Code, but it starts `tat` as a separate process using the `node` (or `npx`) found on the `PATH` that VS Code was launched with — not VS Code's built-in runtime. See [Node.js version for the CLI](#nodejs-version-for-the-cli) if your default Node.js is older.
+
 `tat` must be installed in the workspace or globally:
 
 ```bash
@@ -46,6 +49,16 @@ If the API needs login, add a setup hook for authentication and reuse the token 
 If the binary is not found automatically, set `tat.cliPath` in VS Code Settings to the full path.
 
 When working inside this monorepo, the extension also auto-detects the CLI from `tat-cli/`.
+
+### Node.js version for the CLI
+
+The `tat` CLI requires Node.js 22 or later. The extension does not bundle Node.js or the CLI and does not use VS Code's built-in runtime to run tests: it starts whichever `tat` it resolves (`tat.cliPath`, the workspace `node_modules/.bin/tat`, a global `tat`, then `npx @nanotiny/tiny-api-test`), and that launcher runs on the `node` found on `PATH`.
+
+- Check which Node.js VS Code sees: run `node --version` in a VS Code integrated terminal.
+- If it is older than 22, make Node.js 22+ the default (for example `nvm use 24` or `nvm alias default 24`) and restart VS Code so it picks up the new `PATH`.
+- If you cannot change the default, set `tat.cliPath` to a launcher that selects a compatible runtime itself — for example a small wrapper script that calls `/path/to/node24/bin/node /path/to/node_modules/@nanotiny/tiny-api-test/dist/cli.js "$@"`, or on Windows the `tat.cmd` that sits beside `node.exe` in a Node.js 22+ installation where `tat` is installed globally.
+
+Limitation: the extension does not check the Node.js version itself. On an older Node.js, `npm` only warns about the unsupported engine at install time and the CLI may fail when it runs; the error is shown in the *Tiny API Test* output channel.
 
 If validation fails after using a newly added test-file field, make sure the extension is resolving a `tat` CLI version that supports that schema. Update the workspace/global `@nanotiny/tiny-api-test` package or set `tat.cliPath` to the intended CLI build. JSON editor validation for `.tat.json` files is powered by the published `@nanotiny/tiny-api-test` schema.
 
