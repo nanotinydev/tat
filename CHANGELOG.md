@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - **New: MCP server testing.** A test file with a root `mcp` object (`url`, optional `headers`, Streamable HTTP transport) is an MCP test file. Its tests use `method: tools/list` (optional `params.cursor`, one page per test) or `method: tools/call` (`params.name`, optional `params.arguments`), with the same assertions, captures, `skip`, `timeout`, tags, `--suite`/`--test`, `--bail`, `--variables`, env and `setup` as HTTP tests. See "Testing MCP Servers" in the CLI README
 - In MCP tests `$body` is the raw MCP result (its fields are also at the root) and `$duration` is available; there is no `$status` or `$headers`. `response: true` (or `{ body: true }`) includes the result in output; the `status`/`headers` selectors are rejected
