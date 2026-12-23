@@ -1,11 +1,11 @@
 # US-005 — Remediate Zod validation resource-exhaustion advisory
 
-- **Status:** Doing
+- **Status:** Done
 - **Priority:** P1 (next security maintenance story)
 - **Area:** Security / Dependencies / Shared schema / CLI / VS Code
 - **Dependencies:** US-004
 - **Started:** 2026-12-23
-- **Completed:** —
+- **Completed:** 2026-12-23
 
 ## User story
 
@@ -41,7 +41,7 @@ On 2026-12-23, while validating the separate [tat-create upgrade](https://github
 - [x] Reproduce the finding on a clean baseline, with exact resolved Zod versions, dependency tree, affected advisory ID, and a documented exposure assessment for CLI, shared package and extension. Distinguish the single advisory from npm's dependent-package entries.
 - [x] Direct and resolved production Zod dependencies relevant to the shipped CLI/shared code and extension bundle are patched. In a clean installation of the packed candidate CLI, `npm audit --omit=dev --json` no longer reports GHSA-mrhx-c7xc-m3w5. Verify the extension artifact separately, including bundled dependencies; investigate and document remaining findings instead of requiring unrelated remediation.
 - [x] JSON/YAML HTTP and MCP validation, schema parity, assertion/capture behavior, result contracts, unknown fields, error handling, exit codes, and extension parsing/discovery remain compatible with 2.0.0. Add targeted migration/regression tests, including safe bounded invalid-collection cases for relevant validation paths.
-- [ ] `npm run verify`, `npm run test:contracts`, `npm run examples:mcp` and `npm run smoke:packaged-cli` pass; extension packaging and supported Windows/Linux Node 22/24/26 CI matrix pass. Record commands, exact results and artifact evidence. If extension behavior changes, perform and record a real VS Code smoke or explicitly mark that evidence blocked.
+- [x] `npm run verify`, `npm run test:contracts`, `npm run examples:mcp` and `npm run smoke:packaged-cli` pass; extension packaging and supported Windows/Linux Node 22/24/26 CI matrix pass. Record commands, exact results and artifact evidence. If extension behavior changes, perform and record a real VS Code smoke or explicitly mark that evidence blocked.
 - [x] Lockfiles are coherent; clean installs are reproducible. No unscoped/floating schema URLs, secret leakage, new public contract changes or advisory suppression introduced.
 - [x] Changelog and release recommendation describe the remediation, compatibility and residual risks. If implementation requires a breaking public change, obtain owner approval before proceeding. Patch distribution, version bumps and skill updates remain owner-gated.
 
@@ -59,9 +59,9 @@ On 2026-12-23, while validating the separate [tat-create upgrade](https://github
 - [x] HTTP/MCP and extension contract tests
 - [x] Local MCP examples including read/write lifecycle and expected failures
 - [x] Packaged CLI smoke, VS Code package verification
-- [ ] CI runtime matrix
+- [x] CI runtime matrix
 - [x] Security/privacy impact assessment and changelog/release recommendation
-- **Evidence / commit / PR:** branch `feature/US-005-zod-security-remediation`; PR [nanotinydev/tat#32](https://github.com/nanotinydev/tat/pull/32)
+- **Evidence / commit / PR:** commits `1e34a62`, `9831c0d`, `05dc688`; PR [nanotinydev/tat#32](https://github.com/nanotinydev/tat/pull/32)
 
 ### Evidence (2026-12-23, local, Windows, Node 24.22.2, npm 11.19.1)
 
@@ -110,7 +110,9 @@ No remote path through TaT's own schemas was found. Memory exhaustion was not at
 | `npm run smoke:packaged-cli` | exit 0 |
 | `vsce package --no-dependencies` | 114 KB VSIX |
 
-**VS Code smoke.** Run on `1e34a62`, before the two review fixes, and not repeated. VS Code 1.151.1, real window, throwaway profile, extension loaded from the unpacked VSIX, CLI from the packed tarball, driven by a script. CodeLens discovery worked for an HTTP, an MCP and a 200,000-problem file. Running the HTTP file showed one pass and the undefined-operand failure; running the MCP file reported its unreachable server; validating the large file showed the bounded report. Test Explorer was not inspected visually.
+**CI on `05dc688`:** [run 51360189666](https://github.com/nanotinydev/tat/actions/runs/51360189666) passed on Node 22, 24 and 26, on Linux and Windows. Each job runs `npm run verify` and the packaged smoke; the extension package builds in the Ubuntu / Node 24 job. The schema URL guard and Example CI passed too.
+
+**VS Code smoke.** Run on `1e34a62` and repeated on `05dc688`. VS Code 1.151.1, real window, throwaway profile, extension loaded from the unpacked VSIX, CLI from the packed tarball, driven by a script. CodeLens discovery worked for an HTTP, an MCP and a 200,000-problem file. Running the HTTP file showed one pass and the undefined-operand failure; running the MCP file reported its unreachable server; validating the large file showed the bounded report; validating a file with `env: !!timestamp 2026-12-23` reported `env: Invalid input`. Test Explorer was not inspected visually.
 
 **MCP server responses.** A local server returned 200,000 invalid tools: exit 1 with the fixed "invalid MCP response" text, the same as 2.0.0. TaT does not limit response size, so a server can still make the CLI use memory in proportion to what it sends.
 
@@ -120,6 +122,5 @@ Publish a CLI patch release, then an extension patch release. `main` already car
 
 ## Risks / blockers
 
-- **Open:** CI passed on `1e34a62` ([run 51357273801](https://github.com/nanotinydev/tat/actions/runs/51357273801)) and `9831c0d` ([run 51359080662](https://github.com/nanotinydev/tat/actions/runs/51359080662)): Windows and Linux, Node 22, 24 and 26. It must also pass on the YAML-tag fix before the story moves to `done/`.
 
 Zod 4 migration can change runtime validation and inferred types; the shared schema feeds both shipped surfaces. The exact reachability and any transitive/peer dependency constraints must be investigated. If the patched version is unavailable, audit cannot be cleared, or compatibility cannot be preserved, record the blocker with evidence and request a decision; do not mark Done.
