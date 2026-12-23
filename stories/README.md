@@ -27,5 +27,6 @@ Story IDs never change. Status comes from the individual file and its folder; no
 | [US-002](todo/US-002-mcp-client-foundation.md) | Build an isolated MCP client adapter |
 | [US-003](todo/US-003-mcp-tools-testing.md) | Deliver tools/list and tools/call using existing TAT test syntax and reports |
 | [US-004](todo/US-004-mcp-integration-release-readiness.md) | Prove packaged CLI, extension and release readiness |
+| [US-005](todo/US-005-zod-security-remediation.md) | Assess and remediate the Zod security advisory while preserving HTTP/MCP and VS Code compatibility |
 
 This table is a starting sequence, not a status tracker. Resolve story paths by ID after a move. No implementation, deployment or release is implied by the backlog itself.
