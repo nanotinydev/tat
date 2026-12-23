@@ -1,11 +1,11 @@
 # US-004 — Prove MCP integration and release readiness
 
-- **Status:** Doing
+- **Status:** Done
 - **Priority:** P1
 - **Area:** MCP / Documentation / Distribution
 - **Dependencies:** US-003
 - **Started:** 2026-12-22
-- **Completed:** —
+- **Completed:** 2026-12-23
 
 ## User story
 
@@ -32,7 +32,7 @@ Actual release or version bump without owner approval; production data mutations
 - [ ] If owner approves an optional Kinnuvo smoke, use a designated test environment/tenant, read-only tools and injected token; log redacted outcome only. Not required for local MVP or to claim generic interoperability.
 
 - [x] (Added 2026-12-23 by the owner in PR 25) A stateful create/read/update/read/delete workflow passes with the existing `tools/call`, capture, interpolation, assertion and expected-error features, without core changes. Reads after create and update verify stored state; the read after delete verifies the specific not-found error. State is isolated per server instance, repeated runs pass, nothing is left behind, and the server stops after a failed run.
-- [ ] (Added 2026-12-23) Packaged smoke, schema and extension discovery checks include the new file, and the Windows/Linux Node 22/24/26 CI matrix is green with it.
+- [x] (Added 2026-12-23) Packaged smoke, schema and extension discovery checks include the new file, and the Windows/Linux Node 22/24/26 CI matrix is green with it.
 
 ## Implementation notes
 
@@ -101,7 +101,7 @@ After these fixes, all local checks in the table above were repeated on both Nod
 - Mutation check: an update that is not stored, a delete that does nothing, and a different not-found text each make the run fail.
 - Local results on Node 24.22.2 and 22.14.0: lint and build exit 0; 374 CLI, 102 extension/shared and 58 contract tests passed; packaged smoke passed.
 - The VS Code window smoke above was not repeated for this file; the contract tests cover its discovery by the extension.
-- CI for this addition is pending; the story returns to `done/` when it is green.
+- CI on `64ddc61`: [run 51238783274](https://github.com/nanotinydev/tat/actions/runs/51238783274) passed on Node 22, 24 and 26, on Linux and Windows; the schema URL guard and Example CI passed too.
 
 **Known gaps**
 
