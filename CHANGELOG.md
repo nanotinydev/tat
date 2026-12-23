@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.1
 
 - **Security:** the CLI and the VS Code extension now validate with Zod 4 (`^4.6.7`, was `^3.22.0`), which is outside the range affected by [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) (CVE-2023-54404). `npm audit` no longer reports it for the CLI
 - The Zod fix only covers collections with a maximum size, and TAT sets none. So TAT now stops checking a list or map after about 100 problems and says so, instead of recording one problem per invalid entry. Files are never rejected for their size, and files with fewer problems still get the full list
