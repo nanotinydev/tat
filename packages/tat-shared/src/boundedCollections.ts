@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { recordInput } from './recordInput.js';
 import { validationMessage } from './validationMessages.js';
 
 /**
@@ -61,16 +62,11 @@ export function boundedArray<T>(element: z.ZodType<T>) {
 /**
  * `z.record(z.string(), z.string())` with a limit on reported problems.
  *
- * It reads the original entries because `z.record` drops a `__proto__` key before its value can be
- * checked, which would accept files that schema.json rejects. A valid `__proto__` entry is still
- * left out of the output, so it can never set a prototype.
+ * It checks a `__proto__` entry like any other, but leaves it out of the output so it can never set
+ * a prototype.
  */
 export function boundedStringRecord() {
-  return z.unknown().transform((input, ctx): Record<string, string> => {
-    if (typeof input !== 'object' || input === null || Array.isArray(input)) {
-      ctx.addIssue({ code: 'invalid_type', expected: 'record', input });
-      return z.NEVER;
-    }
+  return recordInput().transform((input, ctx): Record<string, string> => {
     const output: Record<string, string> = {};
     checkEntries(Object.entries(input), z.string(), ctx, (key, value) => {
       if (key !== '__proto__') output[key] = value;

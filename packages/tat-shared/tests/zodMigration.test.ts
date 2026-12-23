@@ -106,6 +106,51 @@ describe('behaviour kept from the Zod 3 schemas', () => {
     expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   });
 
+  // Real YAML tags: the parser turns these into Date, Set, Map and Buffer objects.
+  const nativeTags: [string, string][] = [
+    ['!!timestamp 2026-12-23', 'date'],
+    ['!!set {}', 'set'],
+    ['!!set {a: null}', 'set'],
+    ['!!omap []', 'map'],
+    ['!!omap [{a: b}]', 'map'],
+    ['!!binary ""', 'binary'],
+    ['!!binary aGk=', 'binary'],
+  ];
+  const http = (field: string) => `suites: [{name: S, tests: [{name: T, method: GET, url: u, ${field}}]}]`;
+  const mcp = (fields: string) => `mcp: {url: u}\nsuites: [{name: S, tests: [{name: T, ${fields}}]}]`;
+
+  it.each<[string, (value: string) => string, string]>([
+    ['env', (value) => `env: ${value}\nsuites: []`, 'env: Invalid input'],
+    ['HTTP headers', (value) => http(`headers: ${value}`), 'suites.0.tests.0.headers: Expected object, received'],
+    ['HTTP capture', (value) => http(`capture: ${value}`), 'suites.0.tests.0.capture: Expected object, received'],
+    ['HTTP response', (value) => http(`response: ${value}`), 'suites.0.tests.0.response: Invalid input'],
+    ['mcp', (value) => `mcp: ${value}\nsuites: []`, 'mcp: Expected object, received'],
+    ['mcp.headers', (value) => `mcp: {url: u, headers: ${value}}\nsuites: []`, 'mcp.headers: Expected object, received'],
+    ['MCP capture', (value) => mcp(`method: tools/list, capture: ${value}`), 'suites.0.tests.0.capture: Expected object, received'],
+    ['MCP response', (value) => mcp(`method: tools/list, response: ${value}`), 'suites.0.tests.0.response: Invalid input'],
+    ['tools/list params', (value) => mcp(`method: tools/list, params: ${value}`), 'suites.0.tests.0.params: Expected object, received'],
+    ['tools/call params', (value) => mcp(`method: tools/call, params: ${value}`), 'suites.0.tests.0.params: Expected object, received'],
+    ['tools/call arguments', (value) => mcp(`method: tools/call, params: {name: n, arguments: ${value}}`), 'suites.0.tests.0.params.arguments: Expected object, received'],
+    ['a test', (value) => `suites: [{name: S, tests: [${value}]}]`, 'suites.0.tests.0: Expected object, received'],
+    ['a suite', (value) => `suites: [${value}]`, 'suites.0: Expected object, received'],
+    ['the file', (value) => value, ': Expected object, received'],
+  ])('rejects YAML-native objects as %s', (_name, build, message) => {
+    for (const [tag, type] of nativeTags) {
+      const lines = problems(parseTatFileContent('a.tat.yml', build(tag)));
+      expect(lines, tag).toEqual([`  ${message}${message.endsWith('received') ? ` ${type}` : ''}`]);
+    }
+  });
+
+  it('accepts ordinary and explicitly tagged YAML mappings', () => {
+    for (const map of ['{a: b}', '!!map {a: b}', '{}']) {
+      for (const content of [`env: ${map}\nsuites: []`, http(`headers: ${map}, capture: ${map}`), mcp(`method: tools/call, params: {name: n, arguments: ${map}}, capture: ${map}`)]) {
+        expect(validateTatFile(parseTatFileContent('a.tat.yml', content)).success, content).toBe(true);
+      }
+    }
+    // Tagged values stay allowed where any value is.
+    expect(validateTatFile(parseTatFileContent('a.tat.yml', http('body: !!timestamp 2026-12-23'))).success).toBe(true);
+  });
+
   it('checks a __proto__ entry in result maps', () => {
     const captures = JSON.parse('{"__proto__":1}');
     const result = RunResultSchema.safeParse(runResult([{ name: 'S', tags: [], tests: [testResult({ captures })] }]));

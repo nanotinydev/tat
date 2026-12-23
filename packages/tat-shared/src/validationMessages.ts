@@ -4,7 +4,9 @@ function receivedType(value: unknown): string {
   if (value === null) return 'null';
   if (Array.isArray(value)) return 'array';
   if (typeof value === 'number' && !Number.isFinite(value)) return String(value).toLowerCase();
-  return typeof value;
+  if (typeof value !== 'object') return typeof value;
+  if (value instanceof Uint8Array) return 'binary';
+  return Object.prototype.toString.call(value).slice('[object '.length, -1).toLowerCase();
 }
 
 /**

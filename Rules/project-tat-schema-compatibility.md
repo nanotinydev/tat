@@ -30,6 +30,7 @@ The supported file extensions and raw parsing behavior for `.tat.json`, `.tat.ym
 ## Zod usage
 
 - In `packages/tat-shared`, build arrays and string maps with `boundedArray` / `boundedStringRecord`, not `z.array(element)` / `z.record(...)`. Zod records one issue per invalid entry and throws a RangeError on very large invalid input; its own fix needs a maximum size, which TAT does not impose.
+- Put `recordInput()` in front of every object schema for test files. Zod 4's `z.object` accepts a Date, Set, Map or Buffer, which YAML tags such as `!!timestamp` produce.
 - Pass `{ error: validationMessage }` to every parse whose errors are shown. Never call `z.config()`: the CLI shares its Zod copy with the MCP SDK.
 - A result field that can be `undefined` in the CLI must be `.optional()`, including `z.unknown()`: JSON output leaves it out and Zod 4 otherwise requires the key.
 
