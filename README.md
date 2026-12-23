@@ -44,7 +44,7 @@ npx @nanotiny/tiny-api-test run users.tat.yml
 
 ## Testing MCP Servers
 
-> Coming in 2.0.0. The published 1.x CLI does not include it; until then, run it from this repository.
+MCP support is available in CLI 2.0.0 and later.
 
 A file with a root `mcp` object tests a [Model Context Protocol](https://modelcontextprotocol.io) server over Streamable HTTP. It lists or calls tools, with the same assertions and captures and no LLM:
 
@@ -130,7 +130,7 @@ npm --prefix vscode-extension run lint
 
 - CLI usage, schema details, and more examples: [tat-cli/README.md](./tat-cli/README.md)
 - VS Code extension details: [vscode-extension/README.md](./vscode-extension/README.md)
-- Upgrading from 1.x: [draft 2.0.0 notes](./docs/releases/2.0.0.md)
+- Upgrading from 1.x: [2.0.0 release notes](./docs/releases/2.0.0.md)
 
 ## Status
 
