@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Security:** the CLI and the VS Code extension now validate with Zod 4 (`^4.6.7`, was `^3.22.0`), which is outside the range affected by [GHSA-mrhx-c7xc-m3w5](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) (CVE-2023-54404). `npm audit` no longer reports it for the CLI
+- The Zod fix only covers collections with a maximum size, and TAT sets none. So TAT now stops checking a list or map after about 100 problems and says so, instead of recording one problem per invalid entry. Files are never rejected for their size, and files with fewer problems still get the full list
+- The test file format, `schema.json`, the JSON result, exit codes and the wording of validation errors are unchanged. A file with several mistakes can now list one or two that used to appear only after the others were fixed. `!!binary` YAML as `tools/call` `arguments` is now rejected; before, the tool received the raw buffer internals
+
 ## 2.0.0
 
 - **New: MCP server testing.** A test file with a root `mcp` object (`url`, optional `headers`, Streamable HTTP transport) is an MCP test file. Its tests use `method: tools/list` (optional `params.cursor`, one page per test) or `method: tools/call` (`params.name`, optional `params.arguments`), with the same assertions, captures, `skip`, `timeout`, tags, `--suite`/`--test`, `--bail`, `--variables`, env and `setup` as HTTP tests. See "Testing MCP Servers" in the CLI README

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Security:** the bundled validator is now Zod 4.6.7, which is outside the range affected by GHSA-mrhx-c7xc-m3w5. A test file or CLI result with a very large number of invalid entries gets a short report instead of one line per entry
+
 ## 2.0.0
 
 - MCP test files (root `mcp` object) appear in Test Explorer and run through the `tat` CLI, with prompts for undefined connection variables. Needs a CLI that supports MCP

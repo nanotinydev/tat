@@ -1,0 +1,8 @@
+suites:
+  - name: Undefined operand
+    tests:
+      - name: Asserts on a field the response does not have
+        method: GET
+        url: "{{baseUrl}}/users/1"
+        assert:
+          - "missing.field == 1"

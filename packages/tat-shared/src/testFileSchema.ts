@@ -1,4 +1,7 @@
-import { z } from 'zod';
+import * as z from 'zod';
+import { boundedArray, boundedStringRecord } from './boundedCollections.js';
+import { isRecord, recordInput } from './recordInput.js';
+import { validationMessage } from './validationMessages.js';
 
 /**
  * Largest delay Node's timers accept. Larger values are clamped to 1ms by Node
@@ -51,18 +54,14 @@ function rejectUnknownKeys(known: readonly string[], otherMode?: OtherMode) {
 
     if (misplaced.length > 0 && otherMode) {
       ctx.addIssue({
-        code: z.ZodIssueCode.custom,
+        code: 'custom',
         message: `${otherMode.hint}: ${misplaced.map((key) => `'${key}'`).join(', ')}`,
       });
     }
     if (unknown.length > 0) {
-      ctx.addIssue({ code: z.ZodIssueCode.unrecognized_keys, keys: unknown });
+      ctx.addIssue({ code: 'unrecognized_keys', keys: unknown, input: value });
     }
   };
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 const TimeoutSchema = z.number().int().positive().max(MAX_TIMEOUT_MS);
@@ -79,25 +78,23 @@ const testShape = {
   // Custom messages: Zod's default enum error quotes the received value, and validation errors
   // can end up in report files, so no input text is echoed (see parseDiagnostics.ts).
   method: z.enum(HTTP_METHODS, {
-    errorMap: (_issue, ctx) => ({
-      message: (MCP_METHODS as readonly unknown[]).includes(ctx.data)
-        ? 'MCP method used in an HTTP test file. Add a root "mcp" object to make this an MCP test file'
-        : `Invalid method. Expected one of: ${HTTP_METHODS.join(', ')}`,
-    }),
+    error: (issue) => ((MCP_METHODS as readonly unknown[]).includes(issue.input)
+      ? 'MCP method used in an HTTP test file. Add a root "mcp" object to make this an MCP test file'
+      : `Invalid method. Expected one of: ${HTTP_METHODS.join(', ')}`),
   }),
   url: z.string(),
-  headers: z.record(z.string()).optional(),
+  headers: boundedStringRecord().optional(),
   body: z.unknown().optional(),
-  assert: z.array(z.string()).default([]),
-  capture: z.record(z.string()).optional(),
+  assert: boundedArray(z.string()).default([]),
+  capture: boundedStringRecord().optional(),
   response: z.union([
     z.literal(true),
-    z.object({
+    recordInput().pipe(z.object({
       status: z.literal(true).optional(),
       body: z.literal(true).optional(),
       headers: z.literal(true).optional(),
       header: z.literal(true).optional(),
-    }).strict(),
+    }).strict()),
   ]).optional(),
   skip: z.boolean().optional(),
   timeout: TimeoutSchema.optional(),
@@ -105,14 +102,14 @@ const testShape = {
 
 const suiteShape = {
   name: z.string(),
-  tags: z.array(z.string()).optional(),
+  tags: boundedArray(z.string()).optional(),
   tests: z.array(z.unknown()),
   skip: z.boolean().optional(),
 };
 
 const tatFileShape = {
   $schema: z.string().optional(),
-  env: z.union([z.string(), z.record(z.string())]).optional(),
+  env: z.union([z.string(), boundedStringRecord()]).optional(),
   setup: z.string().optional(),
   suites: z.array(z.unknown()),
   timeout: TimeoutSchema.optional(),
@@ -124,10 +121,10 @@ const tatFileShape = {
 
 const mcpConfigShape = {
   transport: z.enum(MCP_TRANSPORTS, {
-    errorMap: () => ({ message: `Unsupported MCP transport. Expected: ${MCP_TRANSPORTS.join(', ')}` }),
+    error: `Unsupported MCP transport. Expected: ${MCP_TRANSPORTS.join(', ')}`,
   }).default('streamable-http'),
   url: z.string().min(1, 'MCP url must not be empty'),
-  headers: z.record(z.string()).optional(),
+  headers: boundedStringRecord().optional(),
 };
 
 const mcpListToolsParamsShape = {
@@ -136,22 +133,20 @@ const mcpListToolsParamsShape = {
 
 const mcpCallToolParamsShape = {
   name: z.string().min(1, 'Tool name must not be empty'),
-  arguments: z.record(z.unknown()).optional(),
+  arguments: recordInput().pipe(z.record(z.string(), z.unknown())).optional(),
 };
 
 const mcpTestShape = {
   name: z.string(),
   method: z.enum(MCP_METHODS, {
-    errorMap: (_issue, ctx) => ({
-      message: (HTTP_METHODS as readonly unknown[]).includes(ctx.data)
-        ? `HTTP method used in an MCP test file. Expected one of: ${MCP_METHODS.join(', ')}`
-        : `Unsupported MCP method. Expected one of: ${MCP_METHODS.join(', ')}`,
-    }),
+    error: (issue) => ((HTTP_METHODS as readonly unknown[]).includes(issue.input)
+      ? `HTTP method used in an MCP test file. Expected one of: ${MCP_METHODS.join(', ')}`
+      : `Unsupported MCP method. Expected one of: ${MCP_METHODS.join(', ')}`),
   }),
   params: z.unknown().optional(),
   expectError: z.boolean().optional(),
-  assert: z.array(z.string()).default([]),
-  capture: z.record(z.string()).optional(),
+  assert: boundedArray(z.string()).default([]),
+  capture: boundedStringRecord().optional(),
   response: z.unknown().optional(),
   skip: z.boolean().optional(),
   timeout: TimeoutSchema.optional(),
@@ -180,37 +175,37 @@ export const MCP_RESPONSE_KEYS = ['body'] as const;
 const HTTP_ONLY_TEST_KEYS = TEST_KEYS.filter((key) => !MCP_TEST_KEYS.includes(key));
 const MCP_ONLY_TEST_KEYS = MCP_TEST_KEYS.filter((key) => !TEST_KEYS.includes(key));
 
-export const TatTestSchema = z.object(testShape)
+export const TatTestSchema = recordInput().pipe(z.object(testShape)
   .catchall(z.unknown())
-  .superRefine(rejectUnknownKeys(TEST_KEYS, { keys: MCP_ONLY_TEST_KEYS, hint: MCP_ONLY_HINT }));
+  .superRefine(rejectUnknownKeys(TEST_KEYS, { keys: MCP_ONLY_TEST_KEYS, hint: MCP_ONLY_HINT })));
 
-export const TatSuiteSchema = z.object({ ...suiteShape, tests: z.array(TatTestSchema) })
+export const TatSuiteSchema = recordInput().pipe(z.object({ ...suiteShape, tests: boundedArray(TatTestSchema) })
   .catchall(z.unknown())
-  .superRefine(rejectUnknownKeys(SUITE_KEYS));
+  .superRefine(rejectUnknownKeys(SUITE_KEYS)));
 
 /**
  * Unknown top-level keys are allowed (with a warning from `validateTatFile`) because YAML
  * files commonly keep anchor definitions in a top-level helper key. Test and suite objects
  * stay strict: a typo there (e.g. `asserts`) would otherwise silently drop assertions.
  */
-export const TatFileSchema = z.object({ ...tatFileShape, suites: z.array(TatSuiteSchema) })
-  .catchall(z.unknown());
+export const TatFileSchema = recordInput().pipe(z.object({ ...tatFileShape, suites: boundedArray(TatSuiteSchema) })
+  .catchall(z.unknown()));
 
-export const McpConfigSchema = z.object(mcpConfigShape)
+export const McpConfigSchema = recordInput().pipe(z.object(mcpConfigShape)
   .catchall(z.unknown())
-  .superRefine(rejectUnknownKeys(MCP_CONFIG_KEYS));
+  .superRefine(rejectUnknownKeys(MCP_CONFIG_KEYS)));
 
-const McpListToolsParamsSchema = z.object(mcpListToolsParamsShape)
+const McpListToolsParamsSchema = recordInput().pipe(z.object(mcpListToolsParamsShape)
   .catchall(z.unknown())
-  .superRefine(rejectUnknownKeys(MCP_LIST_TOOLS_PARAMS_KEYS));
+  .superRefine(rejectUnknownKeys(MCP_LIST_TOOLS_PARAMS_KEYS)));
 
-const McpCallToolParamsSchema = z.object(mcpCallToolParamsShape)
+const McpCallToolParamsSchema = recordInput().pipe(z.object(mcpCallToolParamsShape)
   .catchall(z.unknown())
-  .superRefine(rejectUnknownKeys(MCP_CALL_TOOL_PARAMS_KEYS));
+  .superRefine(rejectUnknownKeys(MCP_CALL_TOOL_PARAMS_KEYS)));
 
 const McpResponseSchema = z.union([
   z.literal(true),
-  z.object({ body: z.literal(true).optional() }).strict(),
+  recordInput().pipe(z.object({ body: z.literal(true).optional() }).strict()),
 ]);
 
 export interface McpListToolsParams {
@@ -236,38 +231,38 @@ export type McpTatTest =
   | (McpTestCommon & { method: 'tools/call'; params: McpCallToolParams; expectError?: boolean });
 
 /** Adds an issue for every problem a nested schema finds, under `path`, and returns its output. */
-function refineNested<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, value: unknown, path: string, ctx: z.RefinementCtx): T | undefined {
-  const result = schema.safeParse(value);
+function refineNested<T>(schema: z.ZodType<T>, value: unknown, path: string, ctx: z.RefinementCtx): T | undefined {
+  const result = schema.safeParse(value, { error: validationMessage });
   if (result.success) return result.data;
-  for (const issue of result.error.issues) ctx.addIssue({ ...issue, path: [path, ...issue.path] });
+  for (const issue of result.error.issues) ctx.addIssue({ ...issue, input: undefined, path: [path, ...issue.path] });
   return undefined;
 }
 
-export const McpTatTestSchema = z.object(mcpTestShape)
+export const McpTatTestSchema = recordInput().pipe(z.object(mcpTestShape)
   .catchall(z.unknown())
   .superRefine(rejectUnknownKeys(MCP_TEST_KEYS, { keys: HTTP_ONLY_TEST_KEYS, hint: HTTP_ONLY_HINT }))
   .superRefine((test, ctx) => {
     if (test.method === 'tools/call') {
       if (test.params === undefined) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['params'], message: 'tools/call requires params with a tool name' });
+        ctx.addIssue({ code: 'custom', path: ['params'], message: 'tools/call requires params with a tool name' });
       } else {
         refineNested(McpCallToolParamsSchema, test.params, 'params', ctx);
       }
     } else {
       if (test.params !== undefined) refineNested(McpListToolsParamsSchema, test.params, 'params', ctx);
       if (test.expectError !== undefined) {
-        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['expectError'], message: 'expectError is only valid for tools/call' });
+        ctx.addIssue({ code: 'custom', path: ['expectError'], message: 'expectError is only valid for tools/call' });
       }
     }
 
     if (test.response !== undefined) {
       const response = test.response;
-      const httpSelectors = isPlainObject(response)
+      const httpSelectors = isRecord(response)
         ? Object.keys(response).filter((key) => key === 'status' || key === 'headers' || key === 'header')
         : [];
       if (httpSelectors.length > 0) {
         ctx.addIssue({
-          code: z.ZodIssueCode.custom,
+          code: 'custom',
           path: ['response'],
           message: `An MCP result has no HTTP status or headers. Use true or { body: true } (not allowed: ${httpSelectors.join(', ')})`,
         });
@@ -278,17 +273,17 @@ export const McpTatTestSchema = z.object(mcpTestShape)
   })
   // The refinements above have checked params and response against the method, so the precise
   // discriminated type is safe to hand out.
-  .transform((test) => test as unknown as McpTatTest);
+  .transform((test) => test as unknown as McpTatTest));
 
-export const McpTatSuiteSchema = z.object({ ...suiteShape, tests: z.array(McpTatTestSchema) })
+export const McpTatSuiteSchema = recordInput().pipe(z.object({ ...suiteShape, tests: boundedArray(McpTatTestSchema) })
   .catchall(z.unknown())
-  .superRefine(rejectUnknownKeys(SUITE_KEYS));
+  .superRefine(rejectUnknownKeys(SUITE_KEYS)));
 
-export const McpTatFileSchema = z.object({
+export const McpTatFileSchema = recordInput().pipe(z.object({
   ...mcpTatFileShape,
   mcp: McpConfigSchema,
-  suites: z.array(McpTatSuiteSchema),
-}).catchall(z.unknown());
+  suites: boundedArray(McpTatSuiteSchema),
+}).catchall(z.unknown()));
 
 export type HttpTatFile = z.infer<typeof TatFileSchema>;
 export type McpTatFile = z.infer<typeof McpTatFileSchema>;
@@ -300,7 +295,7 @@ export type McpConfig = z.infer<typeof McpConfigSchema>;
 
 /** A test file is an MCP test file exactly when it has a root `mcp` key. Mixed files do not exist. */
 export function isMcpTatContent(content: unknown): boolean {
-  return isPlainObject(content) && Object.prototype.hasOwnProperty.call(content, 'mcp');
+  return isRecord(content) && Object.prototype.hasOwnProperty.call(content, 'mcp');
 }
 
 export function isMcpTatFile(file: TatFile): file is McpTatFile {
@@ -314,7 +309,7 @@ export type TatFileValidation =
 /** Validate already-parsed test file content. Shared by the CLI and the VS Code extension. */
 export function validateTatFile(content: unknown): TatFileValidation {
   const mcp = isMcpTatContent(content);
-  const result = mcp ? McpTatFileSchema.safeParse(content) : TatFileSchema.safeParse(content);
+  const result = mcp ? McpTatFileSchema.safeParse(content, { error: validationMessage }) : TatFileSchema.safeParse(content, { error: validationMessage });
   if (!result.success) {
     const issues = result.error.issues
       .map((issue) => `  ${issue.path.join('.')}: ${issue.message}`)

@@ -37,7 +37,7 @@ v2 was chosen because the CLI only needs a client, and the client package's depe
 
 14 packages: `@modelcontextprotocol/client`, `@modelcontextprotocol/core`, `@opentelemetry/api` (Apache-2.0), and MIT-licensed `zod` 4, `jose`, `eventsource`, `eventsource-parser`, `pkce-challenge`, `cross-spawn` and its four small dependencies.
 
-- The SDK needs `zod` 4; TAT itself uses `zod` 3. npm installs both side by side. The adapter does not pass zod schemas across that boundary.
+- The SDK and TAT both use `zod` 4 (TAT requires 4.6.7 or later), so npm installs one shared copy. The adapter does not pass zod schemas across that boundary, and TAT must not call `z.config()`: that would change the SDK's validation too.
 - `jose`, `pkce-challenge` and `cross-spawn` serve OAuth and stdio, which TAT does not use. They come with the client package and cannot be left out.
 - tsup leaves `dependencies` external, so the SDK is resolved from `node_modules` at run time, not bundled. `npm run smoke:packaged-cli` installs the packed tarball and imports every declared runtime dependency from the installed CLI's location.
 - `dist/cli.js` does not import the adapter until US-003 wires it in, so today the dependency is installed but unused at run time.
