@@ -1,38 +1,40 @@
-import { z } from 'zod';
+import * as z from 'zod';
+import { boundedArray, boundedStringRecord } from './boundedCollections.js';
 
 export const AssertionActualSchema = z.object({
   operand: z.string(),
-  value: z.unknown(),
+  // Absent when the operand was undefined (such as a missing body field): JSON has no undefined.
+  value: z.unknown().optional(),
 });
 
 export const AssertionResultSchema = z.object({
   expr: z.string(),
   passed: z.boolean(),
   error: z.string().optional(),
-  actual: z.array(AssertionActualSchema).optional(),
+  actual: boundedArray(AssertionActualSchema).optional(),
 });
 
 export const TestResultSchema = z.object({
   name: z.string(),
   passed: z.boolean(),
   skipped: z.boolean().optional(),
-  assertions: z.array(AssertionResultSchema),
+  assertions: boundedArray(AssertionResultSchema),
   durationMs: z.number(),
   error: z.string().optional(),
-  captures: z.record(z.string()).optional(),
+  captures: boundedStringRecord().optional(),
   responseStatus: z.number().optional(),
   responseBody: z.unknown().optional(),
-  responseHeaders: z.record(z.string()).optional(),
+  responseHeaders: boundedStringRecord().optional(),
 });
 
 export const SuiteResultSchema = z.object({
   name: z.string(),
-  tags: z.array(z.string()),
-  tests: z.array(TestResultSchema),
+  tags: boundedArray(z.string()),
+  tests: boundedArray(TestResultSchema),
 });
 
 export const RunResultSchema = z.object({
-  suites: z.array(SuiteResultSchema),
+  suites: boundedArray(SuiteResultSchema),
   total: z.number(),
   passed: z.number(),
   failed: z.number(),

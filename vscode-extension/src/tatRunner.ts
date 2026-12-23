@@ -2,7 +2,7 @@ import { execFile, execSync, spawn } from 'child_process';
 import { promisify } from 'util';
 import * as path from 'path';
 import * as fs from 'fs';
-import { RunResultSchema } from '@tat/shared';
+import { RunResultSchema, validationMessage } from '@tat/shared';
 import type { RunResult } from './types';
 
 const execFileAsync = promisify(execFile);
@@ -61,7 +61,7 @@ export interface ActiveRunFileHandle {
 export function parseRunOutput(stdout: string, command: string): RunResult {
   try {
     const parsedJson = JSON.parse(stdout.trim());
-    const result = RunResultSchema.safeParse(parsedJson);
+    const result = RunResultSchema.safeParse(parsedJson, { error: validationMessage });
     if (result.success) {
       return result.data;
     }

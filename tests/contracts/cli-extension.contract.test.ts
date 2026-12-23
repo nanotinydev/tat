@@ -127,6 +127,15 @@ describe('CLI and VS Code extension contract harness', () => {
     expect(parsed.suites[0].tests[0].assertions[0].expr).toBe('$status == 200');
   });
 
+  it('accepts a failed assertion whose operand is undefined, which JSON output leaves out', async () => {
+    const fixture = path.join(fixturesDir, 'undefined-operand.tat.yml');
+    const runResult = await runTat(['run', fixture, '--output', 'json', '--variables', `baseUrl=${baseUrl}`]);
+
+    expect(runResult.status).toBe(1);
+    const parsed = parseRunOutput(runResult.stdout, 'tat run undefined-operand.tat.yml --output json');
+    expect(parsed.suites[0].tests[0].assertions[0].actual).toEqual([{ operand: 'missing.field' }]);
+  });
+
   it('preserves skipped tests in .tat.yaml and still supports suite/test filters', async () => {
     const fixture = path.join(fixturesDir, 'contract-filter.tat.yaml');
 
