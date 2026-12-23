@@ -61,7 +61,7 @@ On 2026-12-23, while validating the separate [tat-create upgrade](https://github
 - [x] Packaged CLI smoke, VS Code package verification
 - [ ] CI runtime matrix
 - [x] Security/privacy impact assessment and changelog/release recommendation
-- **Evidence / commit / PR:** branch `feature/US-005-zod-security-remediation`; PR and CI run pending
+- **Evidence / commit / PR:** branch `feature/US-005-zod-security-remediation`; PR [nanotinydev/tat#32](https://github.com/nanotinydev/tat/pull/32)
 
 ### Evidence (2026-12-23, local, Windows, Node 24.22.2, npm 11.19.1)
 
@@ -91,24 +91,24 @@ No remote path through TaT's own schemas was found. Memory exhaustion was not at
 
 **The upgrade alone was not enough.** The upstream fix ([zod#6652](https://github.com/colinhacks/zod/pull/6652)) checks a collection's maximum size first and leaves unbounded collections unchanged. TaT declares no maximum. With only the version changed, 200,000 invalid entries made Zod 4 throw `RangeError: Maximum call stack size exceeded`, where Zod 3 returned an error. `boundedArray` / `boundedStringRecord` stop after about 100 problems and say so. Valid files of any size are still accepted.
 
-**Compatibility.** Old and new validators were compared on about 62,000 mutated test files and results, built from the contract fixtures and two hand-written files:
+**Compatibility.** Old and new validators were compared on about 68,000 mutated test files and results, built from the contract fixtures and two hand-written files:
 
-- No accept/reject or output-data difference, apart from the `__proto__` case below. `Infinity` in a result was excluded because JSON cannot carry it.
+- No accept/reject or output-data difference. `Infinity` in a result was excluded because JSON cannot carry it.
 - Found and fixed: Zod 4 required `actual[].value`, which JSON output omits when an operand is undefined. The extension would have rejected the result of an ordinary failed assertion on a missing field. Now covered by a contract test with the built CLI.
-- Error wording is kept by `validationMessage`. About 520 of those cases, mostly files with several mistakes, list an additional correct message.
-- A `__proto__` key with a non-string value in `env`, `headers`, `capture` or result maps is now ignored instead of rejected. Zod drops that key; it never took effect before either.
+- Error wording is kept by `validationMessage`. About 540 of those cases, mostly files with several mistakes, list an additional correct message.
+- Found in review of PR 32 and fixed: `z.record` drops a `__proto__` key before its value is checked, so `{"env":{"__proto__":123},"suites":[]}` was accepted while 2.0.0 and `schema.json` reject it. String maps now check the original entries, and a valid `__proto__` entry is still left out of the output. Covered for `env`, `headers`, `capture` and `mcp.headers`, in JSON and YAML and against `schema.json`.
 
 **Checks on the final code**
 
 | Command | Result |
 |---|---|
 | `npm ci` | exit 0, one Zod version |
-| `npm run verify` (includes `test:contracts`) | exit 0: 374 CLI, 128 extension and shared, 59 contract tests |
+| `npm run verify` (includes `test:contracts`) | exit 0: 384 CLI, 134 extension and shared, 59 contract tests |
 | `npm run examples:mcp` | exit 0: 15 passed, 4 expected failures, task lifecycle twice |
 | `npm run smoke:packaged-cli` | exit 0 |
 | `vsce package --no-dependencies` | 114 KB VSIX |
 
-**VS Code smoke.** VS Code 1.151.1, real window, throwaway profile, extension loaded from the unpacked VSIX, CLI from the packed tarball, driven by a script. CodeLens discovery worked for an HTTP, an MCP and a 200,000-problem file. Running the HTTP file showed one pass and the undefined-operand failure; running the MCP file reported its unreachable server; validating the large file showed the bounded report. Test Explorer was not inspected visually.
+**VS Code smoke.** Run on `1e34a62`, before the `__proto__` fix, and not repeated. VS Code 1.151.1, real window, throwaway profile, extension loaded from the unpacked VSIX, CLI from the packed tarball, driven by a script. CodeLens discovery worked for an HTTP, an MCP and a 200,000-problem file. Running the HTTP file showed one pass and the undefined-operand failure; running the MCP file reported its unreachable server; validating the large file showed the bounded report. Test Explorer was not inspected visually.
 
 **MCP server responses.** A local server returned 200,000 invalid tools: exit 1 with the fixed "invalid MCP response" text, the same as 2.0.0. TaT does not limit response size, so a server can still make the CLI use memory in proportion to what it sends.
 
@@ -118,7 +118,7 @@ Publish a CLI patch release, then an extension patch release. `main` already car
 
 ## Risks / blockers
 
-- **Open:** CI on Windows and Linux with Node 22, 24 and 26 has not run on this branch. The story stays in `doing/` until it passes.
+- **Open:** CI passed on `1e34a62` ([run 51357273801](https://github.com/nanotinydev/tat/actions/runs/51357273801): Windows and Linux, Node 22, 24 and 26). It must also pass on the later `__proto__` fix before the story moves to `done/`.
 - This branch starts from the US-005 planning commits in [PR 31](https://github.com/nanotinydev/tat/pull/31), which is not merged yet.
 
 Zod 4 migration can change runtime validation and inferred types; the shared schema feeds both shipped surfaces. The exact reachability and any transitive/peer dependency constraints must be investigated. If the patched version is unavailable, audit cannot be cleared, or compatibility cannot be preserved, record the blocker with evidence and request a decision; do not mark Done.

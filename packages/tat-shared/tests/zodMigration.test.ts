@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_COLLECTION_ISSUES, RunResultSchema, validateTatFile, validationMessage } from '../src/index';
+import { MAX_COLLECTION_ISSUES, RunResultSchema, parseTatFileContent, validateTatFile, validationMessage } from '../src/index';
 
 // Large enough that one issue per element would overflow Zod 4's call stack, yet only a few MB.
 const LARGE = 200_000;
@@ -85,6 +85,32 @@ describe('behaviour kept from the Zod 3 schemas', () => {
     ['a wrong header value', httpFile({ headers: { a: 1 } }), ['  suites.0.tests.0.headers.a: Expected string, received number']],
   ])('words %s the same way', (_name, content, expected) => {
     expect(problems(content)).toEqual(expected);
+  });
+
+  it.each([
+    ['env', (map: string) => `{"env":${map},"suites":[]}`],
+    ['HTTP headers', (map: string) => `{"suites":[{"name":"S","tests":[{"name":"T","method":"GET","url":"u","headers":${map}}]}]}`],
+    ['HTTP capture', (map: string) => `{"suites":[{"name":"S","tests":[{"name":"T","method":"GET","url":"u","capture":${map}}]}]}`],
+    ['mcp.headers', (map: string) => `{"mcp":{"url":"u","headers":${map}},"suites":[]}`],
+    ['MCP capture', (map: string) => `{"mcp":{"url":"u"},"suites":[{"name":"S","tests":[{"name":"T","method":"tools/list","capture":${map}}]}]}`],
+  ])('checks a __proto__ entry in %s but never applies it', (_name, build) => {
+    // JSON is also valid YAML, so the same text goes through both parsers.
+    for (const file of ['a.tat.json', 'a.tat.yml']) {
+      expect(validateTatFile(parseTatFileContent(file, build('{"__proto__":123}'))).success).toBe(false);
+      expect(validateTatFile(parseTatFileContent(file, build('{"__proto__":{"polluted":"yes"}}'))).success).toBe(false);
+
+      const valid = validateTatFile(parseTatFileContent(file, build('{"a":"b","__proto__":"c"}')));
+      expect(valid.success).toBe(true);
+      if (valid.success) expect(JSON.stringify(valid.data)).not.toContain('__proto__');
+    }
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+  });
+
+  it('checks a __proto__ entry in result maps', () => {
+    const captures = JSON.parse('{"__proto__":1}');
+    const result = RunResultSchema.safeParse(runResult([{ name: 'S', tags: [], tests: [testResult({ captures })] }]));
+
+    expect(result.success).toBe(false);
   });
 
   it('does not add an absent body and applies the assert default', () => {

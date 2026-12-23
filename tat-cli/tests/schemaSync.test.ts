@@ -122,6 +122,17 @@ describe('schema.json and the Zod schema accept and reject the same files', () =
     ['expectError: false on tools/list', { mcp: { url: 'u' }, suites: [{ name: 'S', tests: [{ name: 'T', method: 'tools/list', expectError: false }] }] }, false],
     ['an HTTP url on an MCP test', { mcp: { url: 'u' }, suites: [{ name: 'S', tests: [{ name: 'T', method: 'tools/list', url: 'u' }] }] }, false],
     ['a non-object mcp value', { mcp: 'u', suites: [] }, false],
+    ...['{"__proto__":1}', '{"__proto__":"v"}'].flatMap((map): [string, unknown, boolean][] => {
+      const valid = map.includes('"v"');
+      const test = (extra: string) => `"suites":[{"name":"S","tests":[{"name":"T",${extra}}]}]`;
+      return [
+        [`env ${map}`, JSON.parse(`{"env":${map},"suites":[]}`), valid],
+        [`HTTP headers ${map}`, JSON.parse(`{${test(`"method":"GET","url":"u","headers":${map}`)}}`), valid],
+        [`HTTP capture ${map}`, JSON.parse(`{${test(`"method":"GET","url":"u","capture":${map}`)}}`), valid],
+        [`mcp.headers ${map}`, JSON.parse(`{"mcp":{"url":"u","headers":${map}},"suites":[]}`), valid],
+        [`MCP capture ${map}`, JSON.parse(`{"mcp":{"url":"u"},${test(`"method":"tools/list","capture":${map}`)}}`), valid],
+      ];
+    }),
   ])('both agree on %s', (_name, content, expected) => {
     expect(validateTatFile(content).success).toBe(expected);
     expect(validateJsonSchema(content)).toBe(expected);
