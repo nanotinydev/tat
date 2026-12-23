@@ -13,7 +13,14 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 // Dummy credential for the local server. Unique, so a leak into any output is easy to detect.
 const TOKEN = 'example-run-token-5f1c';
 const PASSING = 9;
-const FAILING = 4;
+// Why each test in failing/ must fail. Counting failures is not enough: an unreachable server or a
+// rejected token also gives "4 failed, exit 1".
+const EXPECTED_FAILURES = {
+  'Wrong expectation': { failedAssertion: 'structuredContent.sum == 5' },
+  'Tool error without expectError': { error: /^Tool returned an error result \(isError: true\)/ },
+  'Success although an error was expected': { error: /^Expected a tool error \(expectError: true\) but the tool returned a normal result/ },
+  'Unknown tool is a protocol error': { error: /^MCP tools\/call failed: the server returned JSON-RPC error -32602$/ },
+};
 
 function runCli(cliPath, args, { cwd, input }) {
   return new Promise((resolve, reject) => {
@@ -35,6 +42,24 @@ function runCli(cliPath, args, { cwd, input }) {
 
 function check(condition, message, run) {
   if (!condition) throw new Error(`${message}\nexit ${run.status}\n${run.stdout}\n${run.stderr}`);
+}
+
+const testsOf = (report) => report.files.flatMap(({ result }) => result.suites.flatMap((suite) => suite.tests));
+
+/** Describes every test that did not fail for its documented reason. Empty means all did. */
+export function unexpectedFailures(report) {
+  const tests = new Map(testsOf(report).map((test) => [test.name, test]));
+  const problems = [...tests.keys()].filter((name) => !Object.hasOwn(EXPECTED_FAILURES, name))
+    .map((name) => `${name}: not a documented failure`);
+  for (const [name, expected] of Object.entries(EXPECTED_FAILURES)) {
+    const test = tests.get(name);
+    const failedAssertions = (test?.assertions ?? []).filter((assertion) => !assertion.passed).map(({ expr }) => expr);
+    const asDocumented = test?.passed === false && (expected.error
+      ? expected.error.test(test.error ?? '') && failedAssertions.length === 0
+      : test.error === undefined && failedAssertions.join() === expected.failedAssertion);
+    if (!asDocumented) problems.push(`${name}: ${test ? test.error ?? `failed assertions: ${failedAssertions.join() || 'none'}` : 'did not run'}`);
+  }
+  return problems;
 }
 
 /** Runs every example with `cliPath`. `examplesDir` may be a copy of this folder elsewhere. */
@@ -69,8 +94,20 @@ export async function runExamples(cliPath, { examplesDir = here, log = () => {} 
     const failing = await tat('run', 'failing', ...args, '--output', 'json');
     check(failing.status === 1, 'examples/mcp/failing should exit 1.', failing);
     const failures = JSON.parse(failing.stdout);
-    check(failures.total === FAILING && failures.failed === FAILING, `Expected ${FAILING} failing tests.`, failing);
-    log(`run failing: ${failures.failed} failed as documented, exit 1`);
+    const problems = unexpectedFailures(failures);
+    check(problems.length === 0, `Tests did not fail for the documented reason:\n${problems.join('\n')}`, failing);
+    log(`run failing: ${failures.failed} failed, each for its documented reason, exit 1`);
+
+    // Same exit code and counts, different cause: the rejected token must be reported as such.
+    const rejected = await tat('run', 'failing', ...args, '--variables', 'token=wrong', '--output', 'json');
+    const rejectedTests = testsOf(JSON.parse(rejected.stdout));
+    check(
+      rejected.status === 1 && rejectedTests.length > 0 && rejectedTests.every((test) => /credentials \(HTTP 401\)$/.test(test.error ?? '')),
+      'A wrong token should be reported as rejected credentials.',
+      rejected,
+    );
+    check(unexpectedFailures(JSON.parse(rejected.stdout)).length === rejectedTests.length, 'Rejected credentials must not pass as the documented failures.', rejected);
+    log('run failing with a wrong token: reported as HTTP 401, exit 1');
 
     const noToken = await tat('run', 'suites/tools.tat.yml', '--variables', `baseUrl=${server.baseUrl}`);
     check(noToken.status === 2, 'A missing token should be a configuration error (exit 2).', noToken);

@@ -332,7 +332,7 @@ You can also inject manual values at run time with repeatable `--variables` flag
 
 ```bash
 tat run tests.tat.yml --suite "Workspace flow" --test "Create project" --variables workspaceId=ws-123
-tat run tests.tat.yml --variables baseUrl=https://api.example.com --variables token=abc123
+tat run tests.tat.yml --variables baseUrl=https://api.example.com --variables userId=42
 ```
 
 ---
@@ -957,8 +957,16 @@ suites:
           - "content.text contains 'message'"
 ```
 
+Keep the token in an environment variable (here `MCP_TOKEN`) and send it through stdin, so that it never appears in the process arguments, where other local processes could read it:
+
 ```bash
-tat run mcp.tat.yml --variables token=$MCP_TOKEN --variables greeting=hello
+# Bash (MCP_TOKEN must be exported)
+node -p 'JSON.stringify({ token: process.env.MCP_TOKEN })' | tat run mcp.tat.yml --variables-stdin --variables greeting=hello
+```
+
+```powershell
+# PowerShell
+@{ token = $env:MCP_TOKEN } | ConvertTo-Json -Compress | tat run mcp.tat.yml --variables-stdin --variables greeting=hello
 ```
 
 ### The `mcp` object
@@ -1037,7 +1045,7 @@ Exit codes are unchanged: `0` when everything passes, `1` when a test fails (ass
 
 ### Security notes
 
-- Header values, the endpoint URL, session IDs and server error text are never printed in errors or reports. Keep tokens out of test files: pass them with `--variables-stdin`, an env file, `setup` or `--env-cmd`. `--variables token=...` also works, but other local processes can read a command line, so prefer `--variables-stdin` for secrets (`echo '{"token":"..."}' | tat run file.tat.yml --variables-stdin`).
+- Header values, the endpoint URL, session IDs and server error text are never printed in errors or reports. Keep tokens out of test files: pass them with `--variables-stdin`, an env file, `setup` or `--env-cmd`. `--variables token=...` also works, but other local processes can read a command line, so use `--variables-stdin` for secrets, as in the [example above](#testing-mcp-servers).
 - A tool result is data. `tat` never executes or follows anything a tool returns. A result body appears in output only when the test asks for it with `response`; captured values are shown in output, so do not capture secrets.
 - `--insecure` turns off TLS certificate verification for the whole run, MCP connections included. The automatic exemption for `localhost` certificates applies to HTTP test files only.
 
@@ -1312,7 +1320,7 @@ tat run tests.json --env-cmd "node -e \"console.log(JSON.stringify({token:proces
 | Local dev, token already known | Paste into `env.local.json` (gitignored) |
 | Local dev, OAuth + 2FA required | `setup` script with interactive OTP prompt |
 | CI/CD with OAuth client credentials | `--env-cmd` calling a non-interactive auth script |
-| CI/CD with long-lived API key | `$SECRET` → env file, or `--env-cmd "echo {\"token\":\"$SECRET\"}"` |
+| CI/CD with long-lived API key | Secret in an environment variable, read by `--env-cmd` as shown above, or sent with `--variables-stdin` |
 
 ---
 

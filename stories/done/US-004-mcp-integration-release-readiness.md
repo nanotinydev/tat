@@ -1,11 +1,11 @@
 # US-004 — Prove MCP integration and release readiness
 
-- **Status:** Doing
+- **Status:** Done
 - **Priority:** P1
 - **Area:** MCP / Documentation / Distribution
 - **Dependencies:** US-003
 - **Started:** 2026-12-22
-- **Completed:** —
+- **Completed:** 2026-12-23
 
 ## User story
 
@@ -25,7 +25,7 @@ Actual release or version bump without owner approval; production data mutations
 ## Acceptance criteria
 
 - [x] Examples run locally with no external servers, real credentials, costly services or live data; expected result and commands documented; fixture server cleaned up.
-- [ ] Clean package smoke verifies HTTP and MCP via installed TAT binary, including SDK dependency packaging and supported Node minimum; CI passes supported runtime matrix and schema URL guard.
+- [x] Clean package smoke verifies HTTP and MCP via installed TAT binary, including SDK dependency packaging and supported Node minimum; CI passes supported runtime matrix and schema URL guard.
 - [x] VS Code extension package builds; a real VS Code smoke validates discovery, single-test run, variable prompting, failure display and existing HTTP discovery. If manual smoke is unavailable, record blocker rather than mark complete.
 - [x] Documentation includes schema examples, configuration/auth placeholders, timeout/error/pagination semantics, output/secret-handling caveats, CLI usage and troubleshooting; no unsupported features advertised.
 - [x] Proposed major release migration instructions cover Node 22 minimum, unchanged existing HTTP files and MCP opt-in; version/publish remains owner-gated. No production/test-tenant calls without approval.
@@ -38,15 +38,17 @@ Review [epic](../epics/mcp-testing.md) and [AGENTS.md](../../AGENTS.md). Reuse p
 ## Tests and evidence
 
 - [x] Examples run against deterministic local server
-- [ ] npm run verify and npm run smoke:packaged-cli; supported Node matrix evidence
+- [x] npm run verify and npm run smoke:packaged-cli; supported Node matrix evidence
 - [x] Real VS Code smoke evidence and package build (scripted input, see below)
 - [x] Documentation and release migration checklist
 - [x] Security/privacy impact checked
-- **Evidence / commit / PR:** see below; commit and PR pending
+- **Evidence / commit / PR:** commit `5328dbd`, PR [nanotinydev/tat#25](https://github.com/nanotinydev/tat/pull/25)
 
 ### Evidence (2026-12-22, local, Windows)
 
-**Still open:** CI has not run on this change, so the CI criterion and the Node matrix evidence stay unticked. Node 26 and Linux are covered by CI only. The story stays in `doing/` until that run is green.
+**CI on `5328dbd`:** [run 51107484482](https://github.com/nanotinydev/tat/actions/runs/51107484482) passed on Node 22, 24 and 26, on Linux and Windows. Each job runs `npm run verify` and the packaged smoke; the extension package builds in the Ubuntu / Node 24 job. The schema URL guard and Example CI passed too.
+
+Local checks:
 
 | Check | Node 24.22.2 | Node 22.14.0 |
 |---|---|---|
@@ -79,6 +81,14 @@ The parts of `npm run verify` were run as separate parallel commands after one b
 
 - A capture filter on a nested array is ignored unless it names the array, and silently returns the first item. The README and `httpbin-full.tat.json` showed the ineffective form. Both corrected, rule documented.
 - The extension package contained its source map, `CLAUDE.md` and `.gitignore`, because `!dist/` in `.vscodeignore` undid the `*.map` rule. It now holds only runtime files (92 KB, was 246 KB).
+
+**Review follow-up (PR 25, 2026-12-23)**
+
+- P2, negative examples only counted: a wrong token also gave 4 failures and exit 1. `examples/mcp/run.mjs` now checks the reason each named test fails, and separately checks that a wrong token is reported as HTTP 401 and is not accepted as the documented failures.
+- P2, token on the command line: the main MCP example in the CLI README now sends it with `--variables-stdin`. The Bash and PowerShell (7 and 5.1) commands were run against the example server. Two other README spots with the same problem were corrected.
+- P3, release checklist: added the extension version, lockfiles, changelog and post-publish check, and removal of the root README notice.
+
+After these fixes, all local checks in the table above were repeated on both Node versions with the same results.
 
 **Known gaps**
 
