@@ -1,11 +1,11 @@
 # US-004 — Prove MCP integration and release readiness
 
-- **Status:** Done
+- **Status:** Doing
 - **Priority:** P1
 - **Area:** MCP / Documentation / Distribution
 - **Dependencies:** US-003
 - **Started:** 2026-12-22
-- **Completed:** 2026-12-23
+- **Completed:** —
 
 ## User story
 
@@ -30,6 +30,9 @@ Actual release or version bump without owner approval; production data mutations
 - [x] Documentation includes schema examples, configuration/auth placeholders, timeout/error/pagination semantics, output/secret-handling caveats, CLI usage and troubleshooting; no unsupported features advertised.
 - [x] Proposed major release migration instructions cover Node 22 minimum, unchanged existing HTTP files and MCP opt-in; version/publish remains owner-gated. No production/test-tenant calls without approval.
 - [ ] If owner approves an optional Kinnuvo smoke, use a designated test environment/tenant, read-only tools and injected token; log redacted outcome only. Not required for local MVP or to claim generic interoperability.
+
+- [x] (Added 2026-12-23 by the owner in PR 25) A stateful create/read/update/read/delete workflow passes with the existing `tools/call`, capture, interpolation, assertion and expected-error features, without core changes. Reads after create and update verify stored state; the read after delete verifies the specific not-found error. State is isolated per server instance, repeated runs pass, nothing is left behind, and the server stops after a failed run.
+- [ ] (Added 2026-12-23) Packaged smoke, schema and extension discovery checks include the new file, and the Windows/Linux Node 22/24/26 CI matrix is green with it.
 
 ## Implementation notes
 
@@ -89,6 +92,16 @@ The parts of `npm run verify` were run as separate parallel commands after one b
 - P3, release checklist: added the extension version, lockfiles, changelog and post-publish check, and removal of the root README notice.
 
 After these fixes, all local checks in the table above were repeated on both Node versions with the same results.
+
+**Stateful write-tool example (owner request in PR 25, 2026-12-23)**
+
+- `examples/mcp/suites/tasks.tat.yml` (6 tests) and four task tools in the example server, with input schemas and read-only/destructive hints. The tools were added to the last page, so the existing pagination assertions are unchanged. No change under `tat-cli/src`.
+- `examples/mcp/run.mjs` expects 15 passing tests and runs them twice on one server. It checks the step order, that both reads return the generated ID, the stored status change (`open`, then `done`), the exact not-found error, a different ID on each run, and that no task is left. `EXAMPLE_FILES` is now the one file list for the runner, packaged smoke, schema check and extension discovery tests.
+- New contract tests: the server stops after a failed run, tasks are separate per server instance, and every file in the folder is listed.
+- Mutation check: an update that is not stored, a delete that does nothing, and a different not-found text each make the run fail.
+- Local results on Node 24.22.2 and 22.14.0: lint and build exit 0; 374 CLI, 102 extension/shared and 58 contract tests passed; packaged smoke passed.
+- The VS Code window smoke above was not repeated for this file; the contract tests cover its discovery by the extension.
+- CI for this addition is pending; the story returns to `done/` when it is green.
 
 **Known gaps**
 

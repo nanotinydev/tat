@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
-import { runExamples } from '../examples/mcp/run.mjs';
+import { EXAMPLE_FILES, runExamples } from '../examples/mcp/run.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tatCliDir = path.join(rootDir, 'tat-cli');
@@ -104,8 +104,7 @@ try {
   const { parse: parseYaml } = requireFromRepo('yaml');
   const installedSchema = readJson(requireFromCli.resolve('@nanotiny/tiny-api-test/schema.json'));
   const validateSchema = new Ajv({ strict: false }).compile(installedSchema);
-  const examples = ['suites/health.tat.yml', 'suites/tools.tat.yml', 'suites/orders.tat.json', 'failing/failures.tat.yml'];
-  for (const file of examples) {
+  for (const file of Object.keys(EXAMPLE_FILES)) {
     const content = parseYaml(readFileSync(path.join(examplesDir, file), 'utf-8'));
     if (!validateSchema(content)) {
       throw new Error(`The packaged schema.json rejects ${file}: ${JSON.stringify(validateSchema.errors)}`);

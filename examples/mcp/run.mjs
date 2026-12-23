@@ -12,7 +12,23 @@ import { startServer } from './server.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 // Dummy credential for the local server. Unique, so a leak into any output is easy to detect.
 const TOKEN = 'example-run-token-5f1c';
-const PASSING = 9;
+/** Every example file, relative to this folder, with its number of tests. */
+export const EXAMPLE_FILES = {
+  'suites/health.tat.yml': 1,
+  'suites/orders.tat.json': 3,
+  'suites/tasks.tat.yml': 6,
+  'suites/tools.tat.yml': 5,
+  'failing/failures.tat.yml': 4,
+};
+const PASSING = 15;
+const TASK_LIFECYCLE = [
+  'Create a task',
+  'Read the created task',
+  'Update its status',
+  'Read the updated task',
+  'Delete the task',
+  'Deleted task is not found',
+];
 // Why each test in failing/ must fail. Counting failures is not enough: an unreachable server or a
 // rejected token also gives "4 failed, exit 1".
 const EXPECTED_FAILURES = {
@@ -62,6 +78,21 @@ export function unexpectedFailures(report) {
   return problems;
 }
 
+/** Checks one run of tasks.tat.yml in a directory report and returns the ID of its task. */
+function checkTaskLifecycle(report, run) {
+  const tests = testsOf({ files: report.files.filter(({ file }) => file === 'tasks.tat.yml') });
+  check(tests.map((test) => test.name).join() === TASK_LIFECYCLE.join() && tests.every((test) => test.passed),
+    'The task lifecycle should run every step in order and pass.', run);
+  const [created, afterCreate, , afterUpdate, , afterDelete] = tests;
+  const id = created.captures?.taskId;
+  const stored = [afterCreate, afterUpdate].map((test) => test.responseBody.structuredContent.task);
+  check(/^task-[0-9a-f-]{36}$/.test(id) && stored.every((task) => task.id === id), 'Both reads should return the created task.', run);
+  check(stored.map((task) => task.status).join() === 'open,done', 'The reads should show the stored status change.', run);
+  check(afterDelete.assertions.some(({ expr, passed }) => passed && expr === "content.text == 'task not found'"),
+    'Reading the deleted task should report "task not found".', run);
+  return id;
+}
+
 /** Runs every example with `cliPath`. `examplesDir` may be a copy of this folder elsewhere. */
 export async function runExamples(cliPath, { examplesDir = here, log = () => {} } = {}) {
   const server = await startServer({ port: 0, token: TOKEN });
@@ -75,7 +106,7 @@ export async function runExamples(cliPath, { examplesDir = here, log = () => {} 
       return result;
     };
 
-    for (const file of ['suites/health.tat.yml', 'suites/tools.tat.yml', 'suites/orders.tat.json', 'failing/failures.tat.yml']) {
+    for (const file of Object.keys(EXAMPLE_FILES)) {
       const result = await tat('validate', file);
       check(result.status === 0 && result.stdout.includes('valid'), `${file} should be valid.`, result);
     }
@@ -86,6 +117,14 @@ export async function runExamples(cliPath, { examplesDir = here, log = () => {} 
     const report = JSON.parse(passing.stdout);
     check(report.total === PASSING && report.passed === PASSING, `Expected ${PASSING} passing tests.`, passing);
     log(`run suites: ${report.passed} passed (HTTP and MCP, YAML and JSON), exit 0`);
+
+    // Same server, second run: it must not depend on, or collide with, what the first one stored.
+    const firstTask = checkTaskLifecycle(report, passing);
+    const again = await tat('run', 'suites', ...args, '--output', 'json');
+    check(again.status === 0, 'examples/mcp/suites should pass again on the same server.', again);
+    check(checkTaskLifecycle(JSON.parse(again.stdout), again) !== firstTask, 'Each run should create its own task.', again);
+    if (server.storedTasks() !== 0) throw new Error(`${server.storedTasks()} task(s) were left on the server.`);
+    log('tasks: created, read, updated, read, deleted, "task not found"; repeated; nothing left behind');
 
     const junit = await tat('run', 'suites/tools.tat.yml', ...args, '--output', 'junit');
     check(junit.status === 0 && junit.stdout.includes('<testsuites'), 'The JUnit report should be produced.', junit);

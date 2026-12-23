@@ -1033,6 +1033,37 @@ A tool reports its own failures with `isError: true` in an otherwise successful 
 - If initialization fails, every remaining test in the file fails with that error. `tat` does not reconnect.
 - `tat` **never retries** an operation. A tool call may change server state, so a call that timed out or lost its connection is reported as failed and is not sent again.
 
+### Tests that change data
+
+Tests in a file run in order, so one file can cover a whole workflow: create something, capture its ID, read it back, update it, read it again, delete it, and check that it is gone.
+
+```yaml
+- name: Create a task
+  method: tools/call
+  params:
+    name: create_task
+    arguments: { title: Write the docs }
+  capture:
+    taskId: structuredContent.task.id
+
+# ... read, update, read again, delete ...
+
+- name: Deleted task is not found
+  method: tools/call
+  expectError: true
+  params:
+    name: get_task
+    arguments: { id: "{{taskId}}" }
+  assert:
+    - "content.text == 'task not found'"   # the right error, not just any error
+```
+
+- Read the data back after a write. The reply to an update does not prove that it was stored.
+- `tat` does not retry, roll back or clean up. If a run stops early (for example with `--bail`), or a write times out after the server applied it, the data stays there.
+- Run such files only against a test environment, and work on data the file created itself.
+
+The complete file is [`tasks.tat.yml`](https://github.com/nanotinydev/tat/blob/main/examples/mcp/suites/tasks.tat.yml).
+
 ### Timeouts
 
 The precedence is the same as for HTTP tests: per-test `timeout`, then `--timeout`, then the file-level `timeout`. When none is set, MCP operations use a default of **30000 ms**. The file-level value (or `--timeout`) also bounds initialization.

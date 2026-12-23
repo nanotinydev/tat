@@ -77,10 +77,11 @@ MCP invariants (see `docs/architecture/mcp-test-files.md`): one session per file
 
 ### Writing MCP test files
 
-- Use a root `mcp.url` (Streamable HTTP) and only `tools/list` or `tools/call`. Start from `examples/mcp/suites/`; `examples/mcp/run.mjs` holds the expected results, so update it, and the file lists in `scripts/smoke-packaged-cli.mjs` and `tests/contracts/examples.contract.test.ts`, when an example changes.
+- Use a root `mcp.url` (Streamable HTTP) and only `tools/list` or `tools/call`. Start from `examples/mcp/suites/`; `examples/mcp/run.mjs` holds the file list (`EXAMPLE_FILES`, also used by the packaged smoke and the contract tests) and the expected results, so update it when an example changes.
 - Assert on the raw MCP result (`structuredContent.*`, `content.text`, `tools.*`, `isError`). `$status` and `$headers` exist only in HTTP tests.
 - In a capture filter, name a nested array: `structuredContent.orders.id | orders.status == 'pending'`. An unqualified filter is ignored silently.
 - Write credentials as `{{placeholders}}` and pass them with `--variables-stdin`. List only tools that are safe to call; each test calls its tool once.
+- For tools that change data, follow `examples/mcp/suites/tasks.tat.yml`: capture the generated ID, read back after each write, delete at the end, and assert the exact not-found error. There is no retry, rollback or teardown.
 
 ### Assertion and capture expression syntax
 
