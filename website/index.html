@@ -586,7 +586,7 @@
       </div>
       <div class="feature-card">
         <div class="feature-icon">🔌</div>
-        <h3>MCP Servers <small>(coming in 2.0.0)</small></h3>
+        <h3>MCP Servers</h3>
         <p>List and call the tools of a Model Context Protocol server with the same assertions and captures. No LLM involved. <a href="#mcp">See how</a>.</p>
       </div>
     </div>
@@ -862,7 +862,7 @@ If authentication is required, create a setup hook and reuse the token in the te
         <div class="format-toggle"><button class="active" onclick="toggleFormat(this,'json')">JSON</button><button onclick="toggleFormat(this,'yaml')">YAML</button></div>
         <div data-format="json" class="active">
           <pre><code><span class="syn-brace">{</span>
-  <span class="syn-key">"$schema"</span>: <span class="syn-str">"https://unpkg.com/@nanotiny/tiny-api-test@1.0.5/schema.json"</span>,
+  <span class="syn-key">"$schema"</span>: <span class="syn-str">"https://unpkg.com/@nanotiny/tiny-api-test@2.0.0/schema.json"</span>,
   <span class="syn-key">"env"</span>: <span class="syn-brace">{</span> <span class="syn-key">"baseUrl"</span>: <span class="syn-str">"https://api.example.com"</span> <span class="syn-brace">}</span>,
   <span class="syn-key">"setup"</span>: <span class="syn-str">"node scripts/get-token.js"</span>,
   <span class="syn-key">"timeout"</span>: <span class="syn-num">5000</span>,
@@ -1222,7 +1222,7 @@ console.log(JSON.stringify(<span class="syn-brace">{</span> <span class="syn-key
     <!-- MCP -->
     <div class="doc-section" id="mcp">
       <h2>Testing MCP Servers</h2>
-      <p><strong>Coming in 2.0.0.</strong> The published 1.x CLI does not include this yet.</p>
+      <p>Available in CLI 2.0.0 and later.</p>
       <p>A file with a root <code>mcp</code> object tests a Model Context Protocol server. Its tests use <code>tools/list</code> or <code>tools/call</code> instead of an HTTP method and URL:</p>
       <pre><code><span class="syn-key">mcp</span>:
   <span class="syn-key">url</span>: <span class="syn-str">http://localhost:3000/mcp</span>

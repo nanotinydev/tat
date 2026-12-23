@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.0.0
 
 - MCP test files (root `mcp` object) appear in Test Explorer and run through the `tat` CLI, with prompts for undefined connection variables. Needs a CLI that supports MCP
 - The CLI that the extension starts needs Node.js 22 or later

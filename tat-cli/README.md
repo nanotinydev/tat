@@ -73,7 +73,7 @@ Create a test file in JSON (`tests.tat.json`) or YAML (`tests.tat.yml`):
 
 ```json
 {
-  "$schema": "https://unpkg.com/@nanotiny/tiny-api-test@1.0.5/schema.json",
+  "$schema": "https://unpkg.com/@nanotiny/tiny-api-test@2.0.0/schema.json",
   "env": {
     "baseUrl": "https://api.example.com"
   },
@@ -1400,7 +1400,7 @@ tat run tests.json
 
 ```json
 {
-  "$schema": "https://unpkg.com/@nanotiny/tiny-api-test@1.0.5/schema.json",
+  "$schema": "https://unpkg.com/@nanotiny/tiny-api-test@2.0.0/schema.json",
   "env": {
     "baseUrl": "https://api.example.com",
     "token": "your-api-token"

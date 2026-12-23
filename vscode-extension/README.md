@@ -108,5 +108,5 @@ To try this without a server of your own, use the [MCP examples](https://github.
 - The extension never reads or displays values stored in env files while prompting.
 - Test Results show the MCP result under *Response Body* when the test sets `response`. There is no response status or headers for MCP tests. A test that fails with both an error (for example a tool error) and failed assertions shows both.
 - `tat: Validate File` does not contact the MCP server.
-- Editor IntelliSense for `.tat.json` uses the published JSON Schema pinned by the extension. Until an extension release pins a schema version that includes MCP, the editor may underline the `mcp` object in `.tat.json` files even though the file is valid; Test Explorer and `tat: Validate File` use the CLI's own validation and are correct. YAML files are not affected.
+- Editor IntelliSense for `.tat.json` uses the published 2.0.0 JSON Schema, including MCP. Test Explorer and `tat: Validate File` use the CLI's own validation. YAML files do not use this JSON Schema association.
 
