@@ -1,5 +1,5 @@
 {
-  "$schema": "https://unpkg.com/@nanotiny/tiny-api-test@1.0.5/schema.json",
+  "$schema": "https://unpkg.com/@nanotiny/tiny-api-test@2.0.0/schema.json",
   "env": {
     "baseUrl": "https://pokeapi.co/api/v2"
   },
