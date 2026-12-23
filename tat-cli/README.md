@@ -332,7 +332,7 @@ You can also inject manual values at run time with repeatable `--variables` flag
 
 ```bash
 tat run tests.tat.yml --suite "Workspace flow" --test "Create project" --variables workspaceId=ws-123
-tat run tests.tat.yml --variables baseUrl=https://api.example.com --variables token=abc123
+tat run tests.tat.yml --variables baseUrl=https://api.example.com --variables userId=42
 ```
 
 ---
@@ -583,6 +583,17 @@ YAML: `capture: { thirdCompanyId: "companies.id | $index == 2" }`
 
 Captures the `id` at index 2 (zero-based).
 
+**Filter an array that is nested under another field:**
+
+When the array is not at the top level of the response, name it in the filter. Without the name the filter does not apply, and you get the first item with no error:
+
+```yaml
+capture:
+  orderId: "data.orders.id | orders.status == 'pending'"   # correct
+  second: "data.orders.id | orders.$index == 1"            # correct
+  wrong: "data.orders.id | status == 'pending'"            # always the first order
+```
+
 **Nested path capture:**
 
 ```json
@@ -614,7 +625,7 @@ Captures the first `type.name` from nested objects, and `base_stat` at a specifi
       "assert": ["$status == 200"],
       "capture": {
         "author": "slideshow.author",
-        "firstSlide": "slideshow.slides.title | $index == 0"
+        "firstSlide": "slideshow.slides.title | slides.$index == 0"
       }
     },
     {
@@ -641,7 +652,7 @@ tests:
       - "$status == 200"
     capture:
       author: slideshow.author
-      firstSlide: "slideshow.slides.title | $index == 0"
+      firstSlide: "slideshow.slides.title | slides.$index == 0"
 
   - name: Use captured values in next request
     method: GET
@@ -896,7 +907,7 @@ Use the `response` field on a test to include the response status, body, and/or 
 A test file is an **MCP test file** when it has a root `mcp` object. Every test in it talks to that MCP server. A file without `mcp` is an HTTP test file and works exactly as before. One file cannot mix the two, but one directory can hold both kinds and `tat run ./tests/` runs each in its own mode.
 
 ```yaml
-# kinnuvo.tat.yml
+# mcp.tat.yml
 env:
   mcpUrl: http://localhost:3000/mcp
 
@@ -946,8 +957,16 @@ suites:
           - "content.text contains 'message'"
 ```
 
+Keep the token in an environment variable (here `MCP_TOKEN`) and send it through stdin, so that it never appears in the process arguments, where other local processes could read it:
+
 ```bash
-tat run kinnuvo.tat.yml --variables token=$MCP_TOKEN --variables greeting=hello
+# Bash (MCP_TOKEN must be exported)
+node -p 'JSON.stringify({ token: process.env.MCP_TOKEN })' | tat run mcp.tat.yml --variables-stdin --variables greeting=hello
+```
+
+```powershell
+# PowerShell
+@{ token = $env:MCP_TOKEN } | ConvertTo-Json -Compress | tat run mcp.tat.yml --variables-stdin --variables greeting=hello
 ```
 
 ### The `mcp` object
@@ -992,6 +1011,10 @@ capture:
   secondTool: "tools.name | $index == 1"
 ```
 
+Tool results are usually nested under `structuredContent`, so name the array in the filter: `structuredContent.orders.id | orders.status == 'pending'`. Without the name you silently get the first item; see [Advanced Capture](#advanced-capture-with-expressions).
+
+A tool that returns no `structuredContent` often puts JSON inside `content.text`. That is a string: you can check it with `contains`, but you cannot read fields inside it.
+
 ### Tool errors
 
 A tool reports its own failures with `isError: true` in an otherwise successful result.
@@ -1010,6 +1033,37 @@ A tool reports its own failures with `isError: true` in an otherwise successful 
 - If initialization fails, every remaining test in the file fails with that error. `tat` does not reconnect.
 - `tat` **never retries** an operation. A tool call may change server state, so a call that timed out or lost its connection is reported as failed and is not sent again.
 
+### Tests that change data
+
+Tests in a file run in order, so one file can cover a whole workflow: create something, capture its ID, read it back, update it, read it again, delete it, and check that it is gone.
+
+```yaml
+- name: Create a task
+  method: tools/call
+  params:
+    name: create_task
+    arguments: { title: Write the docs }
+  capture:
+    taskId: structuredContent.task.id
+
+# ... read, update, read again, delete ...
+
+- name: Deleted task is not found
+  method: tools/call
+  expectError: true
+  params:
+    name: get_task
+    arguments: { id: "{{taskId}}" }
+  assert:
+    - "content.text == 'task not found'"   # the right error, not just any error
+```
+
+- Read the data back after a write. The reply to an update does not prove that it was stored.
+- `tat` does not retry, roll back or clean up. If a run stops early (for example with `--bail`), or a write times out after the server applied it, the data stays there.
+- Run such files only against a test environment, and work on data the file created itself.
+
+The complete file is [`tasks.tat.yml`](https://github.com/nanotinydev/tat/blob/main/examples/mcp/suites/tasks.tat.yml).
+
 ### Timeouts
 
 The precedence is the same as for HTTP tests: per-test `timeout`, then `--timeout`, then the file-level `timeout`. When none is set, MCP operations use a default of **30000 ms**. The file-level value (or `--timeout`) also bounds initialization.
@@ -1022,9 +1076,24 @@ Exit codes are unchanged: `0` when everything passes, `1` when a test fails (ass
 
 ### Security notes
 
-- Header values, the endpoint URL, session IDs and server error text are never printed in errors or reports. Keep tokens out of test files: pass them with `--variables-stdin`, an env file, `setup` or `--env-cmd`. `--variables token=...` also works, but other local processes can read a command line, so prefer `--variables-stdin` for secrets (`echo '{"token":"..."}' | tat run file.tat.yml --variables-stdin`).
+- Header values, the endpoint URL, session IDs and server error text are never printed in errors or reports. Keep tokens out of test files: pass them with `--variables-stdin`, an env file, `setup` or `--env-cmd`. `--variables token=...` also works, but other local processes can read a command line, so use `--variables-stdin` for secrets, as in the [example above](#testing-mcp-servers).
 - A tool result is data. `tat` never executes or follows anything a tool returns. A result body appears in output only when the test asks for it with `response`; captured values are shown in output, so do not capture secrets.
 - `--insecure` turns off TLS certificate verification for the whole run, MCP connections included. The automatic exemption for `localhost` certificates applies to HTTP test files only.
+
+### Troubleshooting
+
+| What you see | What to check |
+|--------------|---------------|
+| Exit code `2` naming an undefined variable | A variable in `mcp.url` or `mcp.headers` has no value. Define it in `env`, or pass it with `--variables` or `--variables-stdin`. Captures cannot fill it. |
+| Every test fails with the same connection error | Is the server running, and does `mcp.url` include its path (often `/mcp`)? A server that offers only stdio or legacy SSE cannot be tested. |
+| HTTP 401 or 403 | The header value, including its prefix (`Bearer `). `tat` does not perform OAuth: get the token first, for example with [`setup`](#oauth--2fa--setup-hook). |
+| `Tool returned an error result` | The tool reported a failure. Add `response: true` to see its message, or `expectError: true` if the failure is what you are testing. |
+| JSON-RPC error on `tools/call` | Usually a wrong tool name or arguments the server rejects. `expectError` does not cover this. |
+| Timeout | Raise the test's `timeout`. The call may still have run on the server; `tat` does not send it again. |
+| A tool is missing from `tools/list` | The server may return several pages. Capture `nextCursor` and request the next one. |
+| `mcp` is reported as an unknown or invalid field | That CLI is older than MCP support. Check `tat --version`. |
+
+Runnable files and a local server to try them against: [examples/mcp](https://github.com/nanotinydev/tat/tree/main/examples/mcp).
 
 ### Not supported
 
@@ -1282,7 +1351,7 @@ tat run tests.json --env-cmd "node -e \"console.log(JSON.stringify({token:proces
 | Local dev, token already known | Paste into `env.local.json` (gitignored) |
 | Local dev, OAuth + 2FA required | `setup` script with interactive OTP prompt |
 | CI/CD with OAuth client credentials | `--env-cmd` calling a non-interactive auth script |
-| CI/CD with long-lived API key | `$SECRET` → env file, or `--env-cmd "echo {\"token\":\"$SECRET\"}"` |
+| CI/CD with long-lived API key | Secret in an environment variable, read by `--env-cmd` as shown above, or sent with `--variables-stdin` |
 
 ---
 

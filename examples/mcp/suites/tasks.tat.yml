@@ -1,0 +1,72 @@
+# A stateful read/write workflow. The tests run in order and share one task: each step uses the ID
+# that the first step captured. `tat` neither retries nor undoes a write, so the file deletes what
+# it created. Run a file like this only against a test environment.
+env:
+  baseUrl: http://127.0.0.1:3917
+
+mcp:
+  url: "{{baseUrl}}/mcp"
+  headers:
+    Authorization: "Bearer {{token}}"
+
+timeout: 5000
+
+suites:
+  - name: Task lifecycle
+    tags: [write]
+    tests:
+      - name: Create a task
+        method: tools/call
+        params:
+          name: create_task
+          arguments: { title: Write the docs }
+        assert:
+          - "structuredContent.task.id startswith 'task-'"
+          - "structuredContent.task.status == 'open'"
+        capture:
+          taskId: structuredContent.task.id
+
+      - name: Read the created task
+        method: tools/call
+        params:
+          name: get_task
+          arguments: { id: "{{taskId}}" }
+        assert:
+          - "structuredContent.task.title == 'Write the docs'"
+          - "structuredContent.task.status == 'open'"
+        response: true
+
+      - name: Update its status
+        method: tools/call
+        params:
+          name: update_task
+          arguments: { id: "{{taskId}}", status: done }
+        assert:
+          - "structuredContent.task.status == 'done'"
+
+      - name: Read the updated task # proves the change was stored, not just echoed back
+        method: tools/call
+        params:
+          name: get_task
+          arguments: { id: "{{taskId}}" }
+        assert:
+          - "structuredContent.task.title == 'Write the docs'"
+          - "structuredContent.task.status == 'done'"
+        response: true
+
+      - name: Delete the task
+        method: tools/call
+        params:
+          name: delete_task
+          arguments: { id: "{{taskId}}" }
+        assert:
+          - "structuredContent.deleted == true"
+
+      - name: Deleted task is not found
+        method: tools/call
+        expectError: true
+        params:
+          name: get_task
+          arguments: { id: "{{taskId}}" }
+        assert:
+          - "content.text == 'task not found'" # the right error, not just any error

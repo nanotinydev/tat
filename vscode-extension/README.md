@@ -99,6 +99,8 @@ The extension discovers files matching `**/*.tat.{json,yml,yaml}`. Name your tes
 
 ### MCP test files
 
+To try this without a server of your own, use the [MCP examples](https://github.com/nanotinydev/tat/tree/main/examples/mcp), which include a local one.
+
 - MCP test files need a `tat` CLI version that supports them. An older CLI reports the file as invalid.
 - Before a run of an MCP test file (file, suite or single test), the extension asks for each `{{variable}}` used in `mcp.url` or `mcp.headers` that the file's `env` does not define. Values for `mcp.headers` are masked while you type. Nothing is asked when the file uses `setup`, or when every selected test is skipped (the CLI makes no connection then either).
 - Every value you enter for an MCP test file is sent to the CLI through its standard input (`--variables-stdin`), not on the command line, so a token is never visible in the process arguments or in the logged command. This needs a CLI that supports MCP test files; an older CLI is reported as too old instead of falling back to the command line. Values entered for HTTP test files are still forwarded via `--variables` (shown as `***` in the logged command) so that older CLIs keep working.

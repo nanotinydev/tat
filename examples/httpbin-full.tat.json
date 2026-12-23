@@ -136,7 +136,7 @@
           "assert": ["$status == 200", "slideshow is not null"],
           "capture": {
             "slideshowAuthor": "slideshow.author",
-            "firstSlideTitle": "slideshow.slides.title | $index == 0"
+            "firstSlideTitle": "slideshow.slides.title | slides.$index == 0"
           }
         },
         {

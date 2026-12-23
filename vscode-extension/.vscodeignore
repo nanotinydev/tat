@@ -1,8 +1,10 @@
 src/
+tests/
 node_modules/
 esbuild.js
 tsconfig.json
+.gitignore
 .vscode/
+CLAUDE.md
 **/*.map
 **/*.ts
-!dist/

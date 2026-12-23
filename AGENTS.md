@@ -8,6 +8,8 @@ This file provides guidance to AI coding agents when working with code in this r
 npm install                           # install all workspace deps from the repo root
 npm run verify                        # root quality gate: lint + tests + builds + contract harness
 npm run test:contracts                # cross-package CLI ↔ extension contract harness
+npm run examples:mcp                  # build the CLI and run examples/mcp against its local server
+npm run smoke:packaged-cli            # install the packed CLI in a clean workspace, run the examples with it
 npm --prefix tat-cli run build        # compile with tsup → tat-cli/dist/cli.js
 npm --prefix tat-cli run lint         # type-check only (tsc --noEmit)
 npm --prefix tat-cli test             # run all tests once (vitest run)
@@ -72,6 +74,14 @@ A test file is an MCP test file exactly when it has a root `mcp` key (`isMcpTatC
 The runner is mode-agnostic. `run()` owns filtering, skip, bail, capture flow and totals, and delegates each test to a `TestExecutor` (`tat-cli/src/execution.ts`): `createHttpExecutor` (default) or `createMcpExecutor`. `cli.ts` picks the executor per file and imports the MCP code lazily, so HTTP-only runs never load the MCP SDK. Do not add `if (mcp)` branches to the run loop; put mode-specific behaviour in the executor.
 
 MCP invariants (see `docs/architecture/mcp-test-files.md`): one session per file run, opened lazily by the first executed test and always closed; `mcp.url`/`mcp.headers` resolved once from file-level variables, never from captures; no reconnect and no retry; `$body` is the raw MCP result with no `$status`/`$headers`; error text comes only from `McpAdapterError` fixed wording.
+
+### Writing MCP test files
+
+- Use a root `mcp.url` (Streamable HTTP) and only `tools/list` or `tools/call`. Start from `examples/mcp/suites/`; `examples/mcp/run.mjs` holds the file list (`EXAMPLE_FILES`, also used by the packaged smoke and the contract tests) and the expected results, so update it when an example changes.
+- Assert on the raw MCP result (`structuredContent.*`, `content.text`, `tools.*`, `isError`). `$status` and `$headers` exist only in HTTP tests.
+- In a capture filter, name a nested array: `structuredContent.orders.id | orders.status == 'pending'`. An unqualified filter is ignored silently.
+- Write credentials as `{{placeholders}}` and pass them with `--variables-stdin`. List only tools that are safe to call; each test calls its tool once.
+- For tools that change data, follow `examples/mcp/suites/tasks.tat.yml`: capture the generated ID, read back after each write, delete at the end, and assert the exact not-found error. There is no retry, rollback or teardown.
 
 ### Assertion and capture expression syntax
 

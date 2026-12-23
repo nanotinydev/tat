@@ -1,9 +1,10 @@
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
+import { EXAMPLE_FILES, runExamples } from '../examples/mcp/run.mjs';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const tatCliDir = path.join(rootDir, 'tat-cli');
@@ -83,70 +84,39 @@ try {
     await import(pathToFileURL(resolved).href);
   }
 
-  const fixturePath = path.join(installDir, 'smoke.tat.json');
-  writeFileSync(
-    fixturePath,
-    JSON.stringify({
-      suites: [
-        {
-          name: 'Smoke',
-          tests: [
-            {
-              name: 'Schema only',
-              method: 'GET',
-              url: 'https://example.test',
-              assert: ['$status == 200'],
-            },
-          ],
-        },
-      ],
-    }, null, 2),
-    'utf-8',
-  );
-
-  const output = execFileSync(
-    process.execPath,
-    [installedCli, 'validate', fixturePath],
-    { cwd: installDir, encoding: 'utf-8' },
-  );
-
-  if (!output.includes('valid')) {
-    throw new Error(`Packaged CLI smoke check did not report success.\n${output}`);
+  // The `tat` command a consumer types, resolved by npm from the installed package's "bin" entry.
+  const binVersion = runNpm(['exec', '--offline', '--', 'tat', '--version'], { cwd: installDir, encoding: 'utf-8' }).trim();
+  if (binVersion !== installedPkg.version) {
+    throw new Error(`The installed tat command reported ${binVersion}, expected ${installedPkg.version}.`);
   }
 
-  // An MCP test file loads the MCP executor and SDK, which ship as a separate chunk. Running one
-  // against a port nothing listens on proves the packaged CLI can load and use that code: the
-  // test must fail cleanly (exit 1, valid JSON), not crash on a missing module.
-  const mcpFixturePath = path.join(installDir, 'smoke-mcp.tat.json');
-  writeFileSync(
-    mcpFixturePath,
-    JSON.stringify({
-      mcp: { url: 'http://127.0.0.1:9/mcp' },
-      timeout: 5000,
-      suites: [{ name: 'MCP smoke', tests: [{ name: 'list', method: 'tools/list' }] }],
-    }, null, 2),
-    'utf-8',
-  );
+  // Copy the example test files into the consumer workspace, so nothing can resolve from this
+  // repository, and run HTTP and MCP tests with the installed CLI against the local example server.
+  const examplesDir = path.join(installDir, 'examples');
+  for (const folder of ['suites', 'failing']) {
+    cpSync(path.join(rootDir, 'examples', 'mcp', folder), path.join(examplesDir, folder), { recursive: true });
+  }
+  await runExamples(installedCli, { examplesDir, log: (line) => console.log(`- ${line}`) });
 
-  const mcpRun = spawnSync(
-    process.execPath,
-    [installedCli, 'run', mcpFixturePath, '--output', 'json'],
-    { cwd: installDir, encoding: 'utf-8' },
-  );
-  let mcpError;
-  try {
-    mcpError = JSON.parse(mcpRun.stdout).suites[0].tests[0].error;
-  } catch {
-    mcpError = undefined;
+  // The schema.json in the package must accept the same example files an editor would check with it.
+  const requireFromRepo = createRequire(path.join(tatCliDir, 'package.json'));
+  const Ajv = requireFromRepo('ajv').default;
+  const { parse: parseYaml } = requireFromRepo('yaml');
+  const installedSchema = readJson(requireFromCli.resolve('@nanotiny/tiny-api-test/schema.json'));
+  const validateSchema = new Ajv({ strict: false }).compile(installedSchema);
+  for (const file of Object.keys(EXAMPLE_FILES)) {
+    const content = parseYaml(readFileSync(path.join(examplesDir, file), 'utf-8'));
+    if (!validateSchema(content)) {
+      throw new Error(`The packaged schema.json rejects ${file}: ${JSON.stringify(validateSchema.errors)}`);
+    }
+    if (content.mcp && validateSchema({ ...content, mcp: { ...content.mcp, transport: 'stdio' } })) {
+      throw new Error(`The packaged schema.json accepts an unsupported transport in ${file}.`);
+    }
   }
-  if (mcpRun.status !== 1 || typeof mcpError !== 'string' || !mcpError.startsWith('MCP ')) {
-    throw new Error(
-      `Packaged CLI could not run an MCP test file (exit ${mcpRun.status}).\n${mcpRun.stdout}\n${mcpRun.stderr}`,
-    );
-  }
+  console.log('- packaged schema.json accepts every example and rejects an unsupported transport');
 
   console.log(
-    `Packaged CLI smoke check passed: ${packedName} on Node ${process.version} (engines.node ${installedPkg.engines.node}, ${Object.keys(installedPkg.dependencies ?? {}).length} runtime dependencies importable, MCP test file runnable)`,
+    `Packaged CLI smoke check passed: ${packedName} on Node ${process.version} (engines.node ${installedPkg.engines.node}, ${Object.keys(installedPkg.dependencies ?? {}).length} runtime dependencies importable, HTTP and MCP examples pass)`,
   );
 } finally {
   rmSync(tmpRoot, { recursive: true, force: true });

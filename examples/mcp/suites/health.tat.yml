@@ -1,0 +1,15 @@
+# An ordinary HTTP test file (no root `mcp` key). It sits next to the MCP files to show that one
+# directory run handles both kinds.
+env:
+  baseUrl: http://127.0.0.1:3917
+
+suites:
+  - name: Health
+    tags: [smoke]
+    tests:
+      - name: Server is up
+        method: GET
+        url: "{{baseUrl}}/health"
+        assert:
+          - "$status == 200"
+          - "status == 'ok'"

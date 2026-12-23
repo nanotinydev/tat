@@ -1,0 +1,53 @@
+{
+  "$schema": "../../../tat-cli/schema.json",
+  "env": {
+    "baseUrl": "http://127.0.0.1:3917"
+  },
+  "mcp": {
+    "url": "{{baseUrl}}/mcp",
+    "headers": {
+      "Authorization": "Bearer {{token}}"
+    }
+  },
+  "timeout": 5000,
+  "suites": [
+    {
+      "name": "Orders",
+      "tags": ["orders"],
+      "tests": [
+        {
+          "name": "Find the pending order",
+          "method": "tools/call",
+          "params": { "name": "list_orders" },
+          "assert": ["structuredContent.orders is not null"],
+          "capture": {
+            "orderId": "structuredContent.orders.id | orders.status == 'pending'"
+          }
+        },
+        {
+          "name": "Read that order",
+          "method": "tools/call",
+          "params": {
+            "name": "get_order",
+            "arguments": { "id": "{{orderId}}" }
+          },
+          "assert": [
+            "structuredContent.order.id == 'A-200'",
+            "structuredContent.order.total == 7"
+          ],
+          "response": { "body": true }
+        },
+        {
+          "name": "Unknown order is a tool error",
+          "method": "tools/call",
+          "expectError": true,
+          "params": {
+            "name": "get_order",
+            "arguments": { "id": "missing" }
+          },
+          "assert": ["isError == true", "content.text == 'order not found'"]
+        }
+      ]
+    }
+  ]
+}
